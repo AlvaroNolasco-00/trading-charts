@@ -5,7 +5,17 @@
     "SOLUSD",
     "BNBUSD",
     "XRPUSD",
-    "ADAUSD"
+    "ADAUSD",
+    "AVAXUSD",
+    "DOTUSD",
+    "LTCUSD",
+    "QNTUSD",
+    "XAUUSD",
+    "SPY",
+    "QQQ",
+    "NVDA",
+    "GOOGL",
+    "NVDAONUSD"
   ],
   "timeframes": [
     "1m",
@@ -17,5 +27,5 @@
     "1d",
     "1w"
   ],
-  "generatedAt": "2026-06-13T07:41:36.274Z"
+  "generatedAt": "2026-12-07T06:27:29.690Z"
 }

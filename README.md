@@ -782,11 +782,16 @@ nothing. The Hyperliquid adapter is not part of the npm package's core entry; on
 ## Adding instruments
 
 Demo instruments are defined in `src/services/demo/instruments.ts` (currently
-BTCUSD, ETHUSD, SOLUSD, BNBUSD, XRPUSD and ADAUSD). To add one:
+BTCUSD, ETHUSD, SOLUSD, BNBUSD, XRPUSD, ADAUSD, AVAXUSD, DOTUSD, LTCUSD,
+QNTUSD, XAUUSD, SPY, QQQ, NVDA, GOOGL and NVDAONUSD). Gold, SPY, QQQ, NVDA and
+GOOGL come from Binance Futures TradFi perpetuals, and NVDAONUSD (Ondo tokenized NVIDIA) from Binance
+Alpha, so their history only starts at each market's launch. To add one:
 
 1. Add a `Symbol` entry (name, tick size, contract size, etc.).
-2. Add its trading pair to the `SYMBOLS` map in `scripts/fetch-demo-data.mjs`.
-3. Run `node scripts/fetch-demo-data.mjs` to fetch and bundle its history.
+2. Add its trading pair to the `SYMBOLS` map in `scripts/fetch-demo-data.mjs`
+   (`FUTURES_SYMBOLS` or `ALPHA_SYMBOLS` for markets not listed on spot).
+3. Run `node scripts/fetch-demo-data.mjs <SYMBOL>` to fetch and bundle its history
+   (no argument refetches every symbol).
 
 ## Configuration
 
