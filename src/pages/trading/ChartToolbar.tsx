@@ -1,6 +1,7 @@
 import {
   Activity,
   AlignCenter,
+  BarChartHorizontal,
   ArrowDownRight,
   ArrowRight,
   ArrowUpDown,
@@ -37,7 +38,16 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { INDICATOR_REGISTRY, type IndicatorType } from "../../lib/indicators.ts";
+import {
+  setIndicatorPeriod,
+  useIndicatorPeriods,
+} from "../../lib/indicator-periods.ts";
+import {
+  EDITABLE_PERIOD_TYPES,
+  INDICATOR_REGISTRY,
+  type IndicatorConfig,
+  type IndicatorType,
+} from "../../lib/indicators.ts";
 import { cn, formatNumber } from "../../lib/utils.ts";
 import {
   type DrawingLine,
@@ -348,21 +358,12 @@ export function ChartToolbar({
           {showIndicatorMenu && (
             <div className="absolute top-full left-0 z-50 mt-1 w-64 bg-card border border-border rounded-lg shadow-xl p-2 space-y-0.5">
               {INDICATOR_REGISTRY.map((ind) => (
-                <button
+                <IndicatorMenuItem
                   key={ind.type}
-                  onClick={() => onToggleIndicator(ind.type)}
-                  className={cn(
-                    "w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm hover:bg-secondary text-left",
-                    activeIndicators.includes(ind.type) && "bg-secondary",
-                  )}
-                >
-                  <span
-                    className="w-2 h-2 rounded-full shrink-0"
-                    style={{ backgroundColor: ind.color }}
-                  />
-                  <span className="flex-1">{ind.label}</span>
-                  <span className="text-[10px] text-muted-foreground">{ind.pane}</span>
-                </button>
+                  ind={ind}
+                  active={activeIndicators.includes(ind.type)}
+                  onToggle={() => onToggleIndicator(ind.type)}
+                />
               ))}
             </div>
           )}
@@ -462,11 +463,73 @@ export function ToolButton({
   );
 }
 
+/** One row of the indicators menu; EMA/SMA rows carry an editable period. */
+function IndicatorMenuItem({
+  ind,
+  active,
+  onToggle,
+}: {
+  ind: IndicatorConfig;
+  active: boolean;
+  onToggle: () => void;
+}) {
+  const periods = useIndicatorPeriods();
+  const editable = EDITABLE_PERIOD_TYPES.includes(ind.type);
+  const period = periods[ind.type] ?? ind.defaultParams.period;
+  const [draft, setDraft] = useState<string | null>(null);
+
+  const commit = () => {
+    if (draft != null && draft.trim() !== "") setIndicatorPeriod(ind.type, Number(draft));
+    setDraft(null);
+  };
+
+  return (
+    <div
+      role="button"
+      tabIndex={0}
+      onClick={onToggle}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onToggle();
+        }
+      }}
+      className={cn(
+        "w-full flex items-center gap-2 px-2 py-1.5 rounded text-sm hover:bg-secondary text-left cursor-pointer",
+        active && "bg-secondary",
+      )}
+    >
+      <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: ind.color }} />
+      <span className="flex-1">{ind.label}</span>
+      {editable && (
+        <input
+          type="number"
+          min={1}
+          max={1000}
+          aria-label={`${ind.label} period`}
+          value={draft ?? String(period)}
+          onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+            if (e.key === "Escape") setDraft(null);
+          }}
+          onChange={(e) => setDraft(e.target.value)}
+          onBlur={commit}
+          className="w-14 h-6 px-1.5 rounded border border-border bg-background text-xs text-right tabular-nums focus:outline-none focus:border-primary"
+        />
+      )}
+      <span className="text-[10px] text-muted-foreground w-10 text-right">{ind.pane}</span>
+    </div>
+  );
+}
+
 const CHART_PLUGIN_ITEMS = [
   { id: "crosshair", icon: Crosshair, label: "Crosshair Highlight" },
   { id: "session", icon: Clock, label: "Session Highlighting" },
   { id: "session-breaks", icon: CalendarDays, label: "Session Breaks" },
   { id: "bands", icon: AlignCenter, label: "Bands Indicator" },
+  { id: "volume-profile", icon: BarChartHorizontal, label: "Volume Profile (Visible Range)" },
   { id: "tooltip", icon: Info, label: "OHLCV Tooltip" },
   { id: "delta-tooltip", icon: Activity, label: "Delta Tooltip" },
 ] satisfies Array<{ id: string; icon: LucideIcon; label: string }>;

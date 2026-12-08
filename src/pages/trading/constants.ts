@@ -11,6 +11,9 @@ export type Timeframe = (typeof TIMEFRAMES)[number];
  */
 export const REPLAY_ENABLED = true;
 
+/** Set VITE_HIDE_BOTTOM_PANEL=true to drop the positions/orders/journal strip. */
+export const BOTTOM_PANEL_ENABLED = import.meta.env.VITE_HIDE_BOTTOM_PANEL !== "true";
+
 export const CHART_COLORS = {
   dark: {
     background: "#0b0e14",

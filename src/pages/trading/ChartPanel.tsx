@@ -38,6 +38,7 @@ import { CrosshairHighlightPrimitive } from "../../lib/chart-plugins/highlight-b
 import { SessionBreaks } from "../../lib/chart-plugins/session-breaks/session-breaks.ts";
 import { SessionHighlighting } from "../../lib/chart-plugins/session-highlighting/session-highlighting.ts";
 import { TooltipPrimitive } from "../../lib/chart-plugins/tooltip/tooltip.ts";
+import { VisibleRangeVolumeProfile } from "../../lib/chart-plugins/volume-profile/visible-range-volume-profile.ts";
 import type { IndicatorType } from "../../lib/indicators.ts";
 import { cn } from "../../lib/utils.ts";
 import { api } from "../../services/api.ts";
@@ -288,6 +289,8 @@ interface PluginBuildCtx {
   isDark: boolean;
   timeframe: Timeframe;
   symbolCategory?: string;
+  /** Live volume histogram series; read lazily because the chart may be recreated. */
+  getVolumeSeries?: () => ISeriesApi<"Histogram"> | null;
 }
 
 const EQUITY_CATEGORY = /stock|equit|share|etf|index|indices/i;
@@ -314,6 +317,8 @@ const PLUGIN_FACTORIES: Record<string, (ctx: PluginBuildCtx) => ISeriesPrimitive
   bands: () => new BandsIndicator(),
   tooltip: () => new TooltipPrimitive({}),
   "delta-tooltip": () => new DeltaTooltipPrimitive({}),
+  "volume-profile": ({ getVolumeSeries }) =>
+    new VisibleRangeVolumeProfile(getVolumeSeries ?? (() => null)),
 };
 
 function buildPlugin(id: string, ctx: PluginBuildCtx): ISeriesPrimitive<Time> | null {
@@ -1418,7 +1423,14 @@ export function ChartPanel({
     [onAddDrawing, pipDigits, timeframe, selectedSymbol],
   );
 
-  useIndicators(chartRef, candleSeriesRef, chartData, activeIndicators, isDark);
+  useIndicators(
+    chartRef,
+    candleSeriesRef,
+    chartData,
+    activeIndicators,
+    isDark,
+    chartPrefs.showVolume,
+  );
 
   // ── Replay trade event markers ─────────────────────────────
   useEffect(() => {
@@ -1930,7 +1942,7 @@ export function ChartPanel({
     attachPlugins(
       series,
       activePlugins,
-      { isDark, timeframe, symbolCategory },
+      { isDark, timeframe, symbolCategory, getVolumeSeries: () => volumeSeriesRef.current },
       chartPluginsRef.current,
     );
   }, [activePlugins, isDark, selectedSymbol, timeframe, symbolCategory]);

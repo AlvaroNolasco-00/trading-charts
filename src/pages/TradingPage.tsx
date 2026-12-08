@@ -11,7 +11,7 @@ import { useTerminal } from "../terminal/use-terminal.ts";
 import { BottomPanel } from "./trading/BottomPanel.tsx";
 import { ChartPanel } from "./trading/ChartPanel.tsx";
 import { ChartToolbar } from "./trading/ChartToolbar.tsx";
-import { REPLAY_ENABLED } from "./trading/constants.ts";
+import { BOTTOM_PANEL_ENABLED, REPLAY_ENABLED } from "./trading/constants.ts";
 import { DOMPanel } from "./trading/DOMPanel.tsx";
 import { MarketClosedBanner } from "./trading/MarketClosedBanner.tsx";
 import { OrderPanel } from "./trading/OrderPanel.tsx";
@@ -252,34 +252,38 @@ export function TradingPage() {
             <ReplayScrubber accountId={activeAccountId} />
           )}
 
-          {/* ── Resize Handle ── */}
-          <div
-            onMouseDown={handleResizeStart}
-            onTouchStart={handleResizeStart}
-            className="hidden md:flex h-1.5 cursor-row-resize items-center justify-center hover:bg-primary/20 active:bg-primary/30 transition-colors group border-t border-border bg-secondary/40 touch-none"
-          >
-            <div className="w-8 h-0.5 rounded-full bg-border group-hover:bg-primary/50 transition-colors" />
-          </div>
+          {BOTTOM_PANEL_ENABLED && (
+            <>
+            {/* ── Resize Handle ── */}
+            <div
+              onMouseDown={handleResizeStart}
+              onTouchStart={handleResizeStart}
+              className="hidden md:flex h-1.5 cursor-row-resize items-center justify-center hover:bg-primary/20 active:bg-primary/30 transition-colors group border-t border-border bg-secondary/40 touch-none"
+            >
+              <div className="w-8 h-0.5 rounded-full bg-border group-hover:bg-primary/50 transition-colors" />
+            </div>
 
-          {/* Bottom Panel (Positions / Orders / Journal / Calendar / News) */}
-          <BottomPanel
-            tab={bottomTab}
-            onTabChange={setBottomTab}
-            positions={positions}
-            orders={orders}
-            accountId={activeAccountId}
-            onModifyPosition={setModifyingPosition}
-            onModifyOrder={setModifyingOrder}
-            onSelectPositionSymbol={setSelectedSymbol}
-            onSelectOrderSymbol={setSelectedSymbol}
-            height={bottomPanelHeight}
-            isFeedConnected={isFeedConnected}
-            journalEntries={journalEntries}
-            journalLoading={journalLoading}
-            onCreateJournal={createJournal}
-            onUpdateJournal={updateJournal}
-            onDeleteJournal={deleteJournal}
-          />
+            {/* Bottom Panel (Positions / Orders / Journal / Calendar / News) */}
+            <BottomPanel
+              tab={bottomTab}
+              onTabChange={setBottomTab}
+              positions={positions}
+              orders={orders}
+              accountId={activeAccountId}
+              onModifyPosition={setModifyingPosition}
+              onModifyOrder={setModifyingOrder}
+              onSelectPositionSymbol={setSelectedSymbol}
+              onSelectOrderSymbol={setSelectedSymbol}
+              height={bottomPanelHeight}
+              isFeedConnected={isFeedConnected}
+              journalEntries={journalEntries}
+              journalLoading={journalLoading}
+              onCreateJournal={createJournal}
+              onUpdateJournal={updateJournal}
+              onDeleteJournal={deleteJournal}
+            />
+            </>
+          )}
         </div>
 
         {/* Right Panel */}

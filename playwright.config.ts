@@ -30,6 +30,8 @@ export default defineConfig({
     timeout: 120_000,
     env: {
       VITE_ADAPTER: "hyperliquid",
+      // The specs assert on the positions panel, whatever .env.local says.
+      VITE_HIDE_BOTTOM_PANEL: "",
       VITE_HL_NETWORK: "testnet",
       VITE_HL_BUILDER_ADDRESS: "0x1234567890abcdef1234567890abcdef12345678",
       VITE_HL_BUILDER_FEE: "50",

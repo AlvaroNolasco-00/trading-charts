@@ -303,8 +303,230 @@ export function vwap(candles: CandleData[]): IndicatorPoint[] {
   return result;
 }
 
+// ── Squeeze Momentum (LazyBear) ──────────────────────────────
+
+export type SqueezeState = "on" | "off" | "none";
+/** up-rising, up-falling, down-falling, down-rising (lime, green, red, maroon). */
+export type SqueezeTone = "upRising" | "upFalling" | "downFalling" | "downRising";
+
+export interface SqueezePoint {
+  time: number;
+  value: number;
+  tone: SqueezeTone;
+  squeeze: SqueezeState;
+}
+
+function windowMean(values: number[], end: number, len: number): number {
+  let sum = 0;
+  for (let i = end - len + 1; i <= end; i++) sum += values[i]!;
+  return sum / len;
+}
+
+/** Population standard deviation, as Pine's `stdev`. */
+function windowStdev(values: number[], end: number, len: number): number {
+  const mean = windowMean(values, end, len);
+  let acc = 0;
+  for (let i = end - len + 1; i <= end; i++) acc += (values[i]! - mean) ** 2;
+  return Math.sqrt(acc / len);
+}
+
+/** Pine `linreg(src, len, 0)`: the least-squares line's value at the newest bar. */
+function linregLast(values: number[], end: number, len: number): number {
+  let sumX = 0;
+  let sumY = 0;
+  let sumXY = 0;
+  let sumXX = 0;
+  for (let k = 0; k < len; k++) {
+    const y = values[end - len + 1 + k]!;
+    sumX += k;
+    sumY += y;
+    sumXY += k * y;
+    sumXX += k * k;
+  }
+  const denom = len * sumXX - sumX * sumX;
+  const slope = denom === 0 ? 0 : (len * sumXY - sumX * sumY) / denom;
+  const intercept = (sumY - slope * sumX) / len;
+  return intercept + slope * (len - 1);
+}
+
+/**
+ * Squeeze Momentum Indicator, matching LazyBear's TradingView script
+ * (SQZMOM_LB) with its default inputs.
+ *
+ * Kept faithful to the original, including its quirk: the Bollinger Band width
+ * uses the Keltner multiplier (`multKC`), not the BB multiplier, so results
+ * line up with what TradingView shows. True range is used for the KC.
+ */
+export function squeezeMomentum(
+  candles: CandleData[],
+  length = 20,
+  lengthKC = 20,
+  multKC = 1.5,
+): SqueezePoint[] {
+  const len = validPeriod(length);
+  const lenKC = validPeriod(lengthKC);
+  if (len == null || lenKC == null || !Number.isFinite(multKC)) return [];
+  const n = candles.length;
+  const closes = candles.map((c) => c.close);
+  const ranges = candles.map((c, i) => {
+    if (i === 0) return c.high - c.low;
+    const prev = candles[i - 1]!.close;
+    return Math.max(c.high - c.low, Math.abs(c.high - prev), Math.abs(c.low - prev));
+  });
+
+  // Momentum source: close minus the mean of (Donchian midline, SMA of close).
+  const delta: number[] = new Array(n).fill(NaN);
+  for (let i = lenKC - 1; i < n; i++) {
+    let hi = -Infinity;
+    let lo = Infinity;
+    for (let j = i - lenKC + 1; j <= i; j++) {
+      hi = Math.max(hi, candles[j]!.high);
+      lo = Math.min(lo, candles[j]!.low);
+    }
+    const mid = ((hi + lo) / 2 + windowMean(closes, i, lenKC)) / 2;
+    delta[i] = closes[i]! - mid;
+  }
+
+  const out: SqueezePoint[] = [];
+  let prevVal = 0;
+  const start = Math.max(len - 1, 2 * lenKC - 2);
+  for (let i = start; i < n; i++) {
+    const basis = windowMean(closes, i, len);
+    const dev = multKC * windowStdev(closes, i, len);
+    const upperBB = basis + dev;
+    const lowerBB = basis - dev;
+
+    const ma = windowMean(closes, i, lenKC);
+    const rangeMa = windowMean(ranges, i, lenKC);
+    const upperKC = ma + rangeMa * multKC;
+    const lowerKC = ma - rangeMa * multKC;
+
+    const sqzOn = lowerBB > lowerKC && upperBB < upperKC;
+    const sqzOff = lowerBB < lowerKC && upperBB > upperKC;
+
+    const value = linregLast(delta, i, lenKC);
+    const tone: SqueezeTone =
+      value > 0
+        ? value > prevVal
+          ? "upRising"
+          : "upFalling"
+        : value < prevVal
+          ? "downFalling"
+          : "downRising";
+    prevVal = value;
+
+    out.push({
+      time: candles[i]!.time,
+      value,
+      tone,
+      squeeze: sqzOn ? "on" : sqzOff ? "off" : "none",
+    });
+  }
+  return out;
+}
+
+// ── DMI + ADX (Wilder) ───────────────────────────────────────
+
+export interface DmiAdxResult {
+  plusDI: IndicatorPoint[];
+  minusDI: IndicatorPoint[];
+  adx: IndicatorPoint[];
+}
+
+/**
+ * Wilder's moving average, as Pine's `rma`: seeded with the SMA of the first
+ * `len` values, then `prev + (x - prev) / len`. NaN until seeded.
+ */
+function rmaSeries(values: number[], len: number, from: number): number[] {
+  const out = new Array<number>(values.length).fill(NaN);
+  if (values.length - from < len) return out;
+  let sum = 0;
+  for (let i = from; i < from + len; i++) sum += values[i]!;
+  let prev = sum / len;
+  out[from + len - 1] = prev;
+  for (let i = from + len; i < values.length; i++) {
+    prev = prev + (values[i]! - prev) / len;
+    out[i] = prev;
+  }
+  return out;
+}
+
+/**
+ * Directional Movement Index and ADX, matching the TradingView script
+ * "Directional Movement Index + ADX & Keylevel Support" (Wilder's DMI built on
+ * `rma`). The first bar has no previous bar, so every series starts at bar 1.
+ */
+export function dmiAdx(candles: CandleData[], diLength = 14, adxSmoothing = 14): DmiAdxResult {
+  const diLen = validPeriod(diLength);
+  const adxLen = validPeriod(adxSmoothing);
+  const empty: DmiAdxResult = { plusDI: [], minusDI: [], adx: [] };
+  if (diLen == null || adxLen == null || candles.length < 2) return empty;
+
+  const n = candles.length;
+  const tr = new Array<number>(n).fill(0);
+  const plusDM = new Array<number>(n).fill(0);
+  const minusDM = new Array<number>(n).fill(0);
+  for (let i = 1; i < n; i++) {
+    const c = candles[i]!;
+    const prev = candles[i - 1]!;
+    const up = c.high - prev.high;
+    const down = prev.low - c.low;
+    plusDM[i] = up > down && up > 0 ? up : 0;
+    minusDM[i] = down > up && down > 0 ? down : 0;
+    tr[i] = Math.max(c.high - c.low, Math.abs(c.high - prev.close), Math.abs(c.low - prev.close));
+  }
+
+  const trRma = rmaSeries(tr, diLen, 1);
+  const plusRma = rmaSeries(plusDM, diLen, 1);
+  const minusRma = rmaSeries(minusDM, diLen, 1);
+
+  const result: DmiAdxResult = { plusDI: [], minusDI: [], adx: [] };
+  const dx = new Array<number>(n).fill(NaN);
+  // Pine's fixnan: a zero true range carries the previous DI forward.
+  let lastPlus = NaN;
+  let lastMinus = NaN;
+  const firstDI = diLen; // index of the first seeded rma (from = 1)
+  for (let i = firstDI; i < n; i++) {
+    const t = trRma[i]!;
+    if (t > 0) {
+      lastPlus = (100 * plusRma[i]!) / t;
+      lastMinus = (100 * minusRma[i]!) / t;
+    }
+    if (!Number.isFinite(lastPlus) || !Number.isFinite(lastMinus)) continue;
+    const time = candles[i]!.time;
+    result.plusDI.push({ time, value: lastPlus });
+    result.minusDI.push({ time, value: lastMinus });
+    const sum = lastPlus + lastMinus;
+    dx[i] = Math.abs(lastPlus - lastMinus) / (sum === 0 ? 1 : sum);
+  }
+
+  const firstDx = dx.findIndex((v) => Number.isFinite(v));
+  if (firstDx < 0) return result;
+  const adxRma = rmaSeries(dx, adxLen, firstDx);
+  for (let i = firstDx; i < n; i++) {
+    const v = adxRma[i]!;
+    if (Number.isFinite(v)) result.adx.push({ time: candles[i]!.time, value: 100 * v });
+  }
+  return result;
+}
+
 // ── Indicator Registry (for UI) ──────────────────────────────
-export type IndicatorType = "SMA" | "EMA" | "RSI" | "MACD" | "BOLL" | "ATR" | "STOCH" | "VWAP";
+export type IndicatorType =
+  | "SMA"
+  | "EMA"
+  | "EMA2"
+  | "EMA3"
+  | "RSI"
+  | "MACD"
+  | "BOLL"
+  | "ATR"
+  | "STOCH"
+  | "VWAP"
+  | "SQZMOM"
+  | "DMI";
+
+/** Indicators whose period the user can edit from the indicators menu. */
+export const EDITABLE_PERIOD_TYPES: readonly IndicatorType[] = ["SMA", "EMA", "EMA2", "EMA3"];
 
 export type IndicatorPane = "overlay" | "below";
 
@@ -319,16 +541,30 @@ export interface IndicatorConfig {
 export const INDICATOR_REGISTRY: IndicatorConfig[] = [
   {
     type: "SMA",
-    label: "Simple Moving Average",
+    label: "SMA",
     pane: "overlay",
     defaultParams: { period: 20 },
     color: "#f0b90b",
   },
   {
     type: "EMA",
-    label: "Exponential Moving Average",
+    label: "EMA",
     pane: "overlay",
-    defaultParams: { period: 20 },
+    defaultParams: { period: 10 },
+    color: "#00bcd4",
+  },
+  {
+    type: "EMA2",
+    label: "EMA",
+    pane: "overlay",
+    defaultParams: { period: 55 },
+    color: "#ff9800",
+  },
+  {
+    type: "EMA3",
+    label: "EMA",
+    pane: "overlay",
+    defaultParams: { period: 200 },
     color: "#e377c2",
   },
   {
@@ -372,5 +608,21 @@ export const INDICATOR_REGISTRY: IndicatorConfig[] = [
     pane: "overlay",
     defaultParams: {},
     color: "#42a5f5",
+  },
+  {
+    type: "SQZMOM",
+    label: "Squeeze Momentum (LazyBear)",
+    pane: "below",
+    // mult is shown for parity with the TradingView inputs; like the original
+    // script, the BB width uses multKC (see squeezeMomentum).
+    defaultParams: { length: 20, mult: 2, lengthKC: 20, multKC: 1.5 },
+    color: "#00e676",
+  },
+  {
+    type: "DMI",
+    label: "DMI + ADX & Keylevel",
+    pane: "below",
+    defaultParams: { diLength: 14, adxSmoothing: 14, keyLevel: 22 },
+    color: "#ff9800",
   },
 ];
