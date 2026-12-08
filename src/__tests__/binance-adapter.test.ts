@@ -63,6 +63,12 @@ describe("buildKlineUrl", () => {
     expect(buildKlineUrl({ symbol: "NOPE", timeframe: "1m" })).toBeNull();
     expect(buildKlineUrl({ symbol: "BTCUSD", timeframe: "7s" })).toBeNull();
   });
+
+  it("sends futures-only markets to the futures API", () => {
+    expect(buildKlineUrl({ symbol: "XAUUSD", timeframe: "1h" })).toMatch(
+      /^https:\/\/fapi\.binance\.com\/fapi\/v1\/klines\?symbol=XAUUSDT&/,
+    );
+  });
 });
 
 describe("buildStreamUrl", () => {
@@ -70,6 +76,70 @@ describe("buildStreamUrl", () => {
     expect(buildStreamUrl(["BTCUSD", "ETHUSD"])).toBe(
       "wss://stream.binance.com:9443/stream?streams=btcusdt@bookTicker/ethusdt@bookTicker",
     );
+  });
+
+  it("keeps each market's symbols on its own host", () => {
+    expect(buildStreamUrl(["BTCUSD", "XAUUSD"])).toBe(
+      "wss://stream.binance.com:9443/stream?streams=btcusdt@bookTicker",
+    );
+    expect(buildStreamUrl(["BTCUSD", "XAUUSD"], "futures")).toBe(
+      "wss://fstream.binance.com/stream?streams=xauusdt@bookTicker",
+    );
+  });
+});
+
+describe("createBinanceMarketData with spot and futures symbols", () => {
+  it("opens one socket per market and reports connected only when both are", async () => {
+    const sockets: Array<{
+      url: string;
+      onopen: (() => void) | null;
+      onmessage: ((e: { data: string }) => void) | null;
+    }> = [];
+    class FakeSocket {
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      close = vi.fn();
+      constructor(public url: string) {
+        sockets.push(this);
+      }
+    }
+    const source = createBinanceMarketData({
+      symbols: ["BTCUSD", "XAUUSD"],
+      webSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+
+    const symbols = await source.getSymbols();
+    expect(symbols.map((s) => [s.name, s.category])).toEqual([
+      ["BTCUSD", "CRYPTO"],
+      ["XAUUSD", "COMMODITIES"],
+    ]);
+
+    const states: string[] = [];
+    const seen: unknown[] = [];
+    source.onConnectionChange?.((s) => states.push(s));
+    source.subscribe((e) => seen.push(e));
+    source.connect?.();
+    expect(sockets.map((s) => s.url)).toEqual([
+      "wss://stream.binance.com:9443/stream?streams=btcusdt@bookTicker",
+      "wss://fstream.binance.com/stream?streams=xauusdt@bookTicker",
+    ]);
+
+    sockets[0]!.onopen?.();
+    expect(source.getConnectionState?.()).toBe("connecting");
+    sockets[1]!.onopen?.();
+    expect(states).toEqual(["disconnected", "connecting", "connected"]);
+
+    sockets[1]!.onmessage?.({
+      data: JSON.stringify({ data: { s: "XAUUSDT", b: "3792.22", a: "3792.23" } }),
+    });
+    expect(seen).toEqual([
+      { type: "tick", symbol: "XAUUSD", bid: 3792.22, ask: 3792.23, timestamp: expect.any(Number) },
+    ]);
+
+    source.disconnect?.();
+    expect(source.getConnectionState?.()).toBe("disconnected");
   });
 });
 
@@ -189,5 +259,60 @@ describe("createBinanceMarketData", () => {
     source.disconnect?.();
 
     expect(states).toEqual(["disconnected", "connecting", "connected", "disconnected"]);
+  });
+});
+
+describe("createBinanceMarketData with a Binance Alpha symbol", () => {
+  const respond = (data: unknown) =>
+    ({ ok: true, json: async () => ({ code: "000000", data }) }) as unknown as Response;
+
+  it("unwraps klines with string timestamps", async () => {
+    const fetchImpl = vi.fn(async () =>
+      respond([["1796000400000", "149.0", "149.0", "148.97", "148.97", "1.0"]]),
+    );
+    const source = createBinanceMarketData({
+      symbols: ["NVDAONUSD"],
+      fetchImpl: fetchImpl as unknown as typeof fetch,
+    });
+
+    const candles = await source.getCandles({ symbol: "NVDAONUSD", timeframe: "1h" });
+    expect(candles).toEqual([
+      { time: 1796000400, open: 149, high: 149, low: 148.97, close: 148.97, volume: 1 },
+    ]);
+    expect(String((fetchImpl.mock.calls[0] as unknown[])[0])).toContain(
+      "alpha-trade/klines?symbol=ALPHA_692USDT",
+    );
+  });
+
+  it("polls the order book for ticks until disconnected", async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn(async () =>
+        respond({ bids: [["138.22", "5"]], asks: [["138.52", "5"]] }),
+      );
+      const source = createBinanceMarketData({
+        symbols: ["NVDAONUSD"],
+        fetchImpl: fetchImpl as unknown as typeof fetch,
+      });
+      const seen: unknown[] = [];
+      source.subscribe((e) => seen.push(e));
+
+      source.connect?.();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(source.getConnectionState?.()).toBe("connected");
+      expect(seen).toEqual([
+        { type: "tick", symbol: "NVDAONUSD", bid: 138.22, ask: 138.52, timestamp: expect.any(Number) },
+      ]);
+
+      await vi.advanceTimersByTimeAsync(3_000);
+      expect(seen).toHaveLength(2);
+
+      source.disconnect?.();
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(seen).toHaveLength(2);
+      expect(source.getConnectionState?.()).toBe("disconnected");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

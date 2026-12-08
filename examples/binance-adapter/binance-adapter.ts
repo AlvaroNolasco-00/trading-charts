@@ -27,18 +27,49 @@ import type { Candle, Symbol } from "../../src/services/schemas.ts";
  *     `/api/v3/exchangeInfo` and derive tick sizes from the filters.
  */
 
-const REST_BASE = "https://api.binance.com/api/v3";
-const WS_BASE = "wss://stream.binance.com:9443/stream";
+type BinanceMarket = "spot" | "futures" | "alpha";
 
-/** Display name → Binance pair. USD here means USDT on Binance. */
-const SYMBOL_MAP: Record<string, { pair: string; label: string; tickSize: number }> = {
+/**
+ * Spot and USDⓈ-M futures live on different hosts. Gold and the US index ETFs
+ * are only listed as TradFi perpetuals on futures. Ondo tokenized stocks are
+ * only listed on Binance Alpha, which is polled over REST, so it has no `ws`.
+ */
+const ENDPOINTS: Record<BinanceMarket, { rest: string; ws: string }> = {
+  spot: { rest: "https://api.binance.com/api/v3", ws: "wss://stream.binance.com:9443/stream" },
+  futures: { rest: "https://fapi.binance.com/fapi/v1", ws: "wss://fstream.binance.com/stream" },
+  alpha: { rest: "https://www.binance.com/bapi/defi/v1/public/alpha-trade", ws: "" },
+};
+
+/** How often Alpha quotes are refreshed. */
+const ALPHA_POLL_MS = 3_000;
+
+/** Display name → Binance pair. USD here means USDT on Binance. Spot unless `market` says otherwise. */
+const SYMBOL_MAP: Record<
+  string,
+  { pair: string; label: string; tickSize: number; market?: BinanceMarket; category?: string }
+> = {
   BTCUSD: { pair: "BTCUSDT", label: "Bitcoin", tickSize: 0.01 },
   ETHUSD: { pair: "ETHUSDT", label: "Ethereum", tickSize: 0.01 },
   SOLUSD: { pair: "SOLUSDT", label: "Solana", tickSize: 0.01 },
   BNBUSD: { pair: "BNBUSDT", label: "BNB", tickSize: 0.01 },
   XRPUSD: { pair: "XRPUSDT", label: "XRP", tickSize: 0.0001 },
   ADAUSD: { pair: "ADAUSDT", label: "Cardano", tickSize: 0.0001 },
+  AVAXUSD: { pair: "AVAXUSDT", label: "Avalanche", tickSize: 0.001 },
+  DOTUSD: { pair: "DOTUSDT", label: "Polkadot", tickSize: 0.001 },
+  LTCUSD: { pair: "LTCUSDT", label: "Litecoin", tickSize: 0.01 },
+  QNTUSD: { pair: "QNTUSDT", label: "Quant", tickSize: 0.01 },
+  XAUUSD: { pair: "XAUUSDT", label: "Gold", tickSize: 0.01, market: "futures", category: "COMMODITIES" },
+  SPY: { pair: "SPYUSDT", label: "S&P 500 ETF", tickSize: 0.01, market: "futures", category: "INDICES" },
+  QQQ: { pair: "QQQUSDT", label: "Nasdaq-100 ETF", tickSize: 0.01, market: "futures", category: "INDICES" },
+  NVDA: { pair: "NVDAUSDT", label: "NVIDIA", tickSize: 0.01, market: "futures", category: "STOCKS" },
+  GOOGL: { pair: "GOOGLUSDT", label: "Alphabet (Google)", tickSize: 0.01, market: "futures", category: "STOCKS" },
+  // Alpha names markets by token id: ALPHA_692 is NVDAon (Ondo tokenized NVIDIA).
+  NVDAONUSD: { pair: "ALPHA_692USDT", label: "NVIDIA (Ondo)", tickSize: 0.01, market: "alpha", category: "STOCKS" },
 };
+
+function marketOf(symbol: string): BinanceMarket {
+  return SYMBOL_MAP[symbol]?.market ?? "spot";
+}
 
 const PAIR_TO_SYMBOL = new Map(
   Object.entries(SYMBOL_MAP).map(([symbol, { pair }]) => [pair, symbol]),
@@ -58,7 +89,7 @@ export function fromBinancePair(pair: string): string | null {
 }
 
 export type BinanceKline = [
-  openTime: number,
+  openTime: number | string,
   open: string,
   high: string,
   low: string,
@@ -73,7 +104,7 @@ export type BinanceKline = [
  */
 export function klineToCandle(kline: BinanceKline): Candle {
   return {
-    time: Math.floor(kline[0] / 1000),
+    time: Math.floor(Number(kline[0]) / 1000),
     open: Number(kline[1]),
     high: Number(kline[2]),
     low: Number(kline[3]),
@@ -94,24 +125,27 @@ export function buildKlineUrl(request: CandleRequest): string | null {
   // inclusive, so the boundary bar would come back twice while the chart pages
   // backwards. Step back a millisecond.
   if (request.toMs != null) params.set("endTime", String(Math.floor(request.toMs) - 1));
-  return `${REST_BASE}/klines?${params.toString()}`;
+  return `${ENDPOINTS[marketOf(request.symbol)].rest}/klines?${params.toString()}`;
 }
 
-export function buildStreamUrl(symbols: readonly string[]): string {
+/** Combined book-ticker stream for the symbols that trade on `market`. */
+export function buildStreamUrl(symbols: readonly string[], market: BinanceMarket = "spot"): string {
   const streams = symbols
+    .filter((s) => marketOf(s) === market)
     .map((s) => toBinancePair(s))
     .filter((pair): pair is string => pair !== null)
     .map((pair) => `${pair.toLowerCase()}@bookTicker`)
     .join("/");
-  return `${WS_BASE}?streams=${streams}`;
+  return `${ENDPOINTS[market].ws}?streams=${streams}`;
 }
 
-function symbolSpec(name: string, tickSize: number, label: string): Symbol {
+function symbolSpec(name: string): Symbol {
+  const { tickSize, label, category = "CRYPTO" } = SYMBOL_MAP[name]!;
   return {
     id: name,
     name,
     displayName: label,
-    category: "CRYPTO",
+    category,
     contractSize: 1,
     tickSize,
     tickValue: tickSize,
@@ -139,6 +173,194 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
   const names = options.symbols?.filter((s) => s in SYMBOL_MAP) ?? Object.keys(SYMBOL_MAP);
   const doFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const SocketImpl = options.webSocketImpl ?? globalThis.WebSocket;
+
+  const createFeed = (market: BinanceMarket, marketNames: string[]) =>
+    market === "alpha"
+      ? createAlphaFeed(marketNames, doFetch)
+      : createMarketFeed(marketNames, market, doFetch, SocketImpl);
+
+  const markets = [...new Set(names.map(marketOf))];
+  // One market only: a single feed, no merging needed.
+  if (markets.length <= 1) return createFeed(markets[0] ?? "spot", names);
+
+  const feeds = new Map(
+    markets.map((market) => [market, createFeed(market, names.filter((s) => marketOf(s) === market))]),
+  );
+  const all = [...feeds.values()];
+
+  // The feeds read as one connection: live only when all of them are.
+  const combinedState = (): ConnectionState => {
+    const states = all.map((f) => f.getConnectionState?.() ?? "disconnected");
+    if (states.every((s) => s === "connected")) return "connected";
+    if (states.includes("reconnecting")) return "reconnecting";
+    if (states.includes("connecting")) return "connecting";
+    if (states.includes("connected")) return "reconnecting";
+    return "disconnected";
+  };
+  const stateListeners = new Set<(state: ConnectionState) => void>();
+  let state = combinedState();
+  const onFeedState = () => {
+    const next = combinedState();
+    if (next === state) return;
+    state = next;
+    for (const listener of [...stateListeners]) {
+      try {
+        listener(next);
+      } catch (err) {
+        console.error("[binance] connection listener threw", err);
+      }
+    }
+  };
+  for (const feed of all) feed.onConnectionChange?.(onFeedState);
+
+  return {
+    getSymbols: () => Promise.resolve(names.map(symbolSpec)),
+    getCandles: (request) =>
+      feeds.get(marketOf(request.symbol))?.getCandles(request) ?? Promise.resolve([]),
+    getQuote: (symbol) => feeds.get(marketOf(symbol))?.getQuote?.(symbol) ?? Promise.resolve(null),
+    subscribe: (handler) => {
+      const unsubscribes = all.map((f) => f.subscribe(handler));
+      return () => {
+        for (const unsubscribe of unsubscribes) unsubscribe();
+      };
+    },
+    connect: () => {
+      for (const feed of all) feed.connect?.();
+    },
+    disconnect: () => {
+      for (const feed of all) feed.disconnect?.();
+    },
+    getConnectionState: () => state,
+    onConnectionChange: (listener) => {
+      stateListeners.add(listener);
+      listener(state);
+      return () => {
+        stateListeners.delete(listener);
+      };
+    },
+  };
+}
+
+/**
+ * Binance Alpha. Its books are thin and its ticker stream can stay silent for
+ * long stretches, so best bid/ask is polled from the order book instead.
+ */
+function createAlphaFeed(names: string[], doFetch: typeof fetch): MarketDataSource {
+  const handlers = new Set<(event: MarketEvent) => void>();
+  const stateListeners = new Set<(state: ConnectionState) => void>();
+  let state: ConnectionState = "disconnected";
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  // Bumped on connect/disconnect so a poll still in flight is discarded.
+  let generation = 0;
+  let running = false;
+
+  const notify = <T>(listeners: Set<(value: T) => void>, value: T) => {
+    for (const listener of [...listeners]) {
+      try {
+        listener(value);
+      } catch (err) {
+        console.error("[binance] listener threw", err);
+      }
+    }
+  };
+
+  const setState = (next: ConnectionState) => {
+    if (state === next) return;
+    state = next;
+    notify(stateListeners, next);
+  };
+
+  /** Alpha wraps every payload as `{ code, data }`. */
+  const getData = async <T>(url: string): Promise<T> => {
+    const response = await doFetch(url);
+    if (!response.ok) {
+      throw new Error(`Binance Alpha failed: ${response.status} ${response.statusText}`);
+    }
+    const body = (await response.json()) as { code?: string; data?: T };
+    if (body.code !== "000000" || body.data == null) {
+      throw new Error(`Binance Alpha failed: code ${body.code}`);
+    }
+    return body.data;
+  };
+
+  const getQuote = async (symbol: string): Promise<Quote | null> => {
+    const pair = toBinancePair(symbol);
+    if (!pair) return null;
+    const book = await getData<{ bids?: [string, string][]; asks?: [string, string][] }>(
+      `${ENDPOINTS.alpha.rest}/fullDepth?symbol=${pair}&limit=5`,
+    );
+    const bid = book.bids?.[0]?.[0];
+    const ask = book.asks?.[0]?.[0];
+    if (bid == null || ask == null) return null;
+    return { symbol, bid: Number(bid), ask: Number(ask), timestamp: Date.now() };
+  };
+
+  const poll = async (current: number) => {
+    const results = await Promise.allSettled(names.map(getQuote));
+    if (current !== generation) return;
+    for (const result of results) {
+      if (result.status === "fulfilled" && result.value) {
+        notify<MarketEvent>(handlers, { type: "tick", ...result.value });
+      }
+    }
+    setState(results.some((r) => r.status === "fulfilled") ? "connected" : "reconnecting");
+    timer = setTimeout(() => void poll(current), ALPHA_POLL_MS);
+  };
+
+  return {
+    getSymbols: () => Promise.resolve(names.map(symbolSpec)),
+
+    getCandles: async (request: CandleRequest): Promise<Candle[]> => {
+      const url = buildKlineUrl(request);
+      if (!url) return [];
+      const rows = await getData<BinanceKline[]>(url);
+      if (!Array.isArray(rows)) return [];
+      return rows.map(klineToCandle).filter((c) => Number.isFinite(c.close));
+    },
+
+    getQuote: (symbol) => getQuote(symbol).catch(() => null),
+
+    subscribe: (handler: (event: MarketEvent) => void): Unsubscribe => {
+      handlers.add(handler);
+      return () => {
+        handlers.delete(handler);
+      };
+    },
+
+    connect: () => {
+      if (running || names.length === 0) return;
+      running = true;
+      setState("connecting");
+      void poll(++generation);
+    },
+
+    disconnect: () => {
+      running = false;
+      generation += 1;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      setState("disconnected");
+    },
+
+    getConnectionState: () => state,
+
+    onConnectionChange: (listener) => {
+      stateListeners.add(listener);
+      listener(state);
+      return () => {
+        stateListeners.delete(listener);
+      };
+    },
+  };
+}
+
+/** Live data for the symbols of one Binance market (spot or futures), over one socket. */
+function createMarketFeed(
+  names: string[],
+  market: BinanceMarket,
+  doFetch: typeof fetch,
+  SocketImpl: typeof WebSocket,
+): MarketDataSource {
 
   const handlers = new Set<(event: MarketEvent) => void>();
   const stateListeners = new Set<(state: ConnectionState) => void>();
@@ -175,7 +397,7 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
     closedByUs = false;
     setState(reconnectAttempt === 0 ? "connecting" : "reconnecting");
 
-    socket = new SocketImpl(buildStreamUrl(names));
+    socket = new SocketImpl(buildStreamUrl(names, market));
 
     socket.onopen = () => {
       reconnectAttempt = 0;
@@ -223,13 +445,7 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
   };
 
   return {
-    getSymbols: () =>
-      Promise.resolve(
-        names.map((name) => {
-          const spec = SYMBOL_MAP[name]!;
-          return symbolSpec(name, spec.tickSize, spec.label);
-        }),
-      ),
+    getSymbols: () => Promise.resolve(names.map(symbolSpec)),
 
     getCandles: async (request: CandleRequest): Promise<Candle[]> => {
       const url = buildKlineUrl(request);
@@ -246,7 +462,7 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
     getQuote: async (symbol: string): Promise<Quote | null> => {
       const pair = toBinancePair(symbol);
       if (!pair) return null;
-      const response = await doFetch(`${REST_BASE}/ticker/bookTicker?symbol=${pair}`);
+      const response = await doFetch(`${ENDPOINTS[market].rest}/ticker/bookTicker?symbol=${pair}`);
       if (!response.ok) return null;
       const data = (await response.json()) as { bidPrice?: string; askPrice?: string };
       if (data.bidPrice == null || data.askPrice == null) return null;
