@@ -11,7 +11,11 @@ import { useTerminal } from "../terminal/use-terminal.ts";
 import { BottomPanel } from "./trading/BottomPanel.tsx";
 import { ChartPanel } from "./trading/ChartPanel.tsx";
 import { ChartToolbar } from "./trading/ChartToolbar.tsx";
-import { BOTTOM_PANEL_ENABLED, REPLAY_ENABLED } from "./trading/constants.ts";
+import {
+  BOTTOM_PANEL_ENABLED,
+  REPLAY_ENABLED,
+  RIGHT_PANEL_OPEN_BY_DEFAULT,
+} from "./trading/constants.ts";
 import { DOMPanel } from "./trading/DOMPanel.tsx";
 import { MarketClosedBanner } from "./trading/MarketClosedBanner.tsx";
 import { OrderPanel } from "./trading/OrderPanel.tsx";
@@ -98,7 +102,19 @@ export function TradingPage() {
   const [rightPanel, setRightPanel] = useState<
     "order" | "dom" | "watchlist" | "news" | "tv-analysis"
   >("order");
-  const [showRightPanel, setShowRightPanel] = useState(true);
+  const [showRightPanel, setShowRightPanel] = useState(RIGHT_PANEL_OPEN_BY_DEFAULT);
+  // Toolbar icons open the panel on their tab; the active tab's icon closes it.
+  const handleRightPanel = useCallback(
+    (panel: typeof rightPanel) => {
+      if (showRightPanel && panel === rightPanel) {
+        setShowRightPanel(false);
+        return;
+      }
+      setRightPanel(panel);
+      setShowRightPanel(true);
+    },
+    [showRightPanel, rightPanel],
+  );
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
   // ── Vertical resize: chart vs bottom panel ──
@@ -185,7 +201,7 @@ export function TradingPage() {
         drawings={drawings}
         onClearDrawings={clearDrawings}
         rightPanel={rightPanel}
-        onRightPanel={setRightPanel}
+        onRightPanel={handleRightPanel}
         showRightPanel={showRightPanel}
         onToggleRightPanel={() => setShowRightPanel((v) => !v)}
         isReplaying={isReplaying}

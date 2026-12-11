@@ -23,6 +23,12 @@ export const REPLAY_ENABLED = true;
  */
 export const BOTTOM_PANEL_ENABLED = import.meta.env.VITE_SHOW_BOTTOM_PANEL === "true";
 
+/**
+ * The right panel (order ticket, DOM, watchlist...) starts closed; the toolbar
+ * icons open it. Set VITE_OPEN_RIGHT_PANEL=true to start with it open.
+ */
+export const RIGHT_PANEL_OPEN_BY_DEFAULT = import.meta.env.VITE_OPEN_RIGHT_PANEL === "true";
+
 export const CHART_COLORS = {
   dark: {
     background: "#0b0e14",

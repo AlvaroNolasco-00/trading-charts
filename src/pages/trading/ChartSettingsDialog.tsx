@@ -48,7 +48,7 @@ const RESET_BY_TAB: Partial<Record<TabId, Partial<ChartPreferences>>> = {
   appearance: {
     showWicks: true,
     showCandleBorders: true,
-    showVolume: true,
+    showVolume: false,
     showGrid: true,
     showWatermark: true,
     showCountdown: true,
