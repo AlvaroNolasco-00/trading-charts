@@ -31,7 +31,7 @@ const KB = 1024;
 const fmt = (bytes) => `${(bytes / KB).toFixed(1)} KB`;
 
 if (!existsSync(join(DIST, "index.html"))) {
-  console.error("No dist/index.html — run `npm run build` first.");
+  console.error("No dist/index.html — run `pnpm run build` first.");
   process.exit(1);
 }
 

@@ -106,6 +106,7 @@ export function TradingPage() {
     const saved = safeStorage.getItem("bottomPanelHeight");
     return saved ? parseInt(saved, 10) : 220;
   });
+  const screenshotRef = useRef<((mode: "download" | "copy") => void) | null>(null);
   const resizingRef = useRef(false);
   const resizeStartY = useRef(0);
   const resizeStartH = useRef(0);
@@ -187,8 +188,6 @@ export function TradingPage() {
         onRightPanel={setRightPanel}
         showRightPanel={showRightPanel}
         onToggleRightPanel={() => setShowRightPanel((v) => !v)}
-        tick={tick}
-        symbolInfo={symbolInfo}
         isReplaying={isReplaying}
         replayAccountId={activeAccountId}
         activePlugins={activePlugins}
@@ -201,6 +200,7 @@ export function TradingPage() {
         onToggleStayInDrawingMode={() =>
           updateChartPreferences({ stayInDrawingMode: !chartPrefs.stayInDrawingMode })
         }
+        onScreenshot={(mode) => screenshotRef.current?.(mode)}
       />
 
       <MarketClosedBanner symbolInfo={symbolInfo} />
@@ -244,6 +244,7 @@ export function TradingPage() {
               onQuickOrder={handleQuickOrder}
               onClearDrawings={clearDrawings}
               onClearIndicators={handleClearIndicators}
+              screenshotRef={screenshotRef}
             />
           </div>
 

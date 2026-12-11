@@ -16,6 +16,8 @@ import { Terminal } from "./terminal/Terminal.tsx";
  *  - `VITE_ADAPTER=hyperliquid`, or no `VITE_ADAPTER` with `VITE_HL_BUILDER_ADDRESS`
  *    set: the Hyperliquid broker (live markets, real wallet, real orders).
  *  - `VITE_ADAPTER=binance`: the live-market-data example from examples/binance-adapter.
+ *  - `VITE_ADAPTER=live`: live market data with fallback — Binance, then
+ *    Hyperliquid (read-only), then the demo data. See liveAdapter.ts.
  *  - `VITE_ADAPTER=demo`, or nothing configured: the bundled demo data.
  *
  * The Hyperliquid and Binance code is loaded lazily, so neither reaches the
@@ -34,24 +36,33 @@ function Loading() {
   );
 }
 
+function loadAsyncAdapter(): Promise<OpenChartsAdapter> {
+  if (choice === "live") {
+    return import("./liveAdapter.ts").then(({ createLiveAdapter }) => createLiveAdapter());
+  }
+  return import("../examples/binance-adapter/binance-adapter.ts").then(({ createBinancePaperAdapter }) =>
+    createBinancePaperAdapter(),
+  );
+}
+
 function BinanceOrDemo() {
-  const wantsBinance = choice === "binance";
+  const isAsync = choice === "binance" || choice === "live";
   const [adapter, setAdapter] = useState<OpenChartsAdapter | null>(() =>
-    wantsBinance ? null : createDemoAdapter(),
+    isAsync ? null : createDemoAdapter(),
   );
 
   useEffect(() => {
-    if (!wantsBinance) return;
-    import("../examples/binance-adapter/binance-adapter.ts")
-      .then(({ createBinancePaperAdapter }) => createBinancePaperAdapter())
+    if (!isAsync) return;
+    loadAsyncAdapter()
       .then(setAdapter)
       .catch((err: unknown) => {
-        console.error("[opencharts] failed to load the Binance adapter; using the demo", err);
+        console.error(`[opencharts] failed to load the ${choice} adapter; using the demo`, err);
         setAdapter(createDemoAdapter());
       });
-  }, [wantsBinance]);
+  }, [isAsync]);
 
-  if (!adapter) return null;
+  if (!adapter) return <Loading />;
+
   return (
     <OpenChartsProvider adapter={adapter}>
       <Terminal />

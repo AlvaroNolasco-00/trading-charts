@@ -3,7 +3,7 @@ import { defineConfig, devices } from "@playwright/test";
 /**
  * Browser end-to-end tests for the Hyperliquid broker, run against a
  * deterministic fake Hyperliquid (see e2e/support/fakeHyperliquid.ts). No test
- * touches a real network: `npm run e2e:hl`.
+ * touches a real network: `pnpm run e2e:hl`.
  */
 const PORT = 5199;
 
@@ -24,7 +24,7 @@ export default defineConfig({
   },
   projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } }],
   webServer: {
-    command: `npx vite --host 127.0.0.1 --port ${PORT} --strictPort`,
+    command: `pnpm exec vite --host 127.0.0.1 --port ${PORT} --strictPort`,
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,

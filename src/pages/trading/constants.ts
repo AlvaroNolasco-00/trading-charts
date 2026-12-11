@@ -4,6 +4,12 @@ export const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"] as 
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
 /**
+ * Timeframes offered in the toolbar selector. 1m stays in TIMEFRAMES because
+ * session replay renders 1m candles internally.
+ */
+export const VISIBLE_TIMEFRAMES: readonly Timeframe[] = ["15m", "1h", "4h", "1d", "1w"];
+
+/**
  * Master switch for session replay (HUD + scrubber). Backed by the demo replay
  * provider in services/demo/replay.ts: the buffer is the bundled 1m history for
  * the charted symbol and the transport state is broadcast on the same channel

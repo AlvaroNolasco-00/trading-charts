@@ -23,27 +23,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # pnpm only. The version comes from package.json "packageManager".
+      - uses: pnpm/action-setup@v4
+
+      # pnpm 11 needs Node >= 22.13.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: 22
+          cache: pnpm
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Typecheck
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       # Warnings are errors here: the tree is at zero, and the React Compiler
       # advisories are the ones most likely to hide a real defect.
       - name: Lint
-        run: npm run lint -- --max-warnings=0
+        run: pnpm run lint --max-warnings=0
 
       - name: Test
-        run: npm run test
+        run: pnpm run test
 
       - name: Build
-        run: npm run build
+        run: pnpm run build
 
       # The production CSP is `script-src 'self'`; an inline <script> in the
       # built HTML would be blocked (and is exactly what the policy forbids).
@@ -57,13 +61,13 @@ jobs:
           fi
 
       - name: Check first-load payload
-        run: npm run check:size
+        run: pnpm run check:size
 
       # The npm package is a separate build from the demo; build it too so a
       # packaging regression fails here, not in an integrator's install. The
       # CSS step also fails if any selector escapes the .opencharts scope.
       - name: Build library
-        run: npm run build:lib
+        run: pnpm run build:lib
 
       - name: Check package shape
-        run: npm run check:package
+        run: pnpm run check:package

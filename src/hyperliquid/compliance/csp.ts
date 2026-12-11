@@ -35,13 +35,19 @@ export interface CspOptions {
   allowTradingView?: boolean;
 }
 
-/** Reduce a URL to its origin; undefined for relative / invalid / non-http(s) URLs (those are covered by 'self'). */
+/**
+ * Reduce a URL to its origin; undefined for relative / invalid URLs (those are
+ * covered by 'self') and for schemes other than http(s) and ws(s). WebSocket
+ * origins are kept so `VITE_CSP_EXTRA_CONNECT` can allow a live feed's socket.
+ */
+const CONNECT_PROTOCOLS = new Set(["https:", "http:", "wss:", "ws:"]);
+
 export function originOf(url: string | undefined): string | undefined {
   const v = url?.trim();
   if (!v) return undefined;
   try {
     const u = new URL(v);
-    return u.protocol === "https:" || u.protocol === "http:" ? u.origin : undefined;
+    return CONNECT_PROTOCOLS.has(u.protocol) ? `${u.protocol}//${u.host}` : undefined;
   } catch {
     return undefined;
   }

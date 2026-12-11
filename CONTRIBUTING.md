@@ -6,13 +6,14 @@ welcome, and small first contributions are genuinely useful.
 
 ## Getting set up
 
-Requires **Node 20+**.
+Requires **Node 22.13+** and **pnpm 11** (`packageManager` in package.json).
+This repository uses pnpm only; do not use npm or npx.
 
 ```bash
 git clone https://github.com/dylanpersonguy/OpenCharts.git
 cd OpenCharts
-npm install
-npm run dev
+pnpm install
+pnpm run dev
 ```
 
 The terminal boots straight into a funded paper-trading session against bundled
@@ -24,11 +25,11 @@ CI runs these on every pull request, and they all pass on `main`. Run them
 before you push:
 
 ```bash
-npm run typecheck   # tsc --noEmit, strict
-npm run lint        # ESLint 9 — CI runs this with --max-warnings=0
-npm run test        # Vitest
-npm run build && npm run check:size
-npm run build:lib && npm run check:package   # the npm package
+pnpm run typecheck   # tsc --noEmit, strict
+pnpm run lint        # ESLint 9 — CI runs this with --max-warnings=0
+pnpm run test        # Vitest
+pnpm run build && pnpm run check:size
+pnpm run build:lib && pnpm run check:package   # the npm package
 ```
 
 A few notes on what they enforce:

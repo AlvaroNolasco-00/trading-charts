@@ -23,6 +23,7 @@
     "url": "https://github.com/dylanpersonguy/OpenCharts/issues"
   },
   "type": "module",
+  "packageManager": "pnpm@11.1.1",
   "engines": {
     "node": ">=20"
   },
@@ -67,11 +68,15 @@
     "builder:health": "tsx scripts/builder/health.ts",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
+    "typecheck:server": "tsc -p tsconfig.server.json",
     "lint": "eslint src/",
     "test": "vitest run",
     "test:watch": "vitest",
     "e2e:hl": "playwright test",
-    "prepublishOnly": "npm run typecheck && npm run lint -- --max-warnings=0 && npm run test && npm run build:lib && npm run check:package"
+    "oc:build": "vite build --config vite.render.config.ts",
+    "oc:serve": "pnpm run oc:build && tsx server/render-service.ts",
+    "oc:render": "tsx scripts/opencharts-render.ts",
+    "prepublishOnly": "pnpm run typecheck && pnpm run lint --max-warnings=0 && pnpm run test && pnpm run build:lib && pnpm run check:package"
   },
   "peerDependencies": {
     "react": ">=18.2.0",
@@ -105,10 +110,13 @@
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",
     "@types/lz4js": "^0.2.2",
+    "@types/node": "^26.6.11",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",
     "autoprefixer": "^10.4.24",
+    "ccxt": "^4.5.96",
+    "esbuild": "^0.25.12",
     "eslint": "^9.39.5",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",

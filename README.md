@@ -157,15 +157,15 @@ toolbar and removable individually or in bulk from the chart context menu.
 > released. Until it is, build the tarball from a clone and install that:
 >
 > ```bash
-> npm install && npm run build:lib && npm pack
+> pnpm install && pnpm run build:lib && pnpm pack
 > # then, in your app:
-> npm install /path/to/OpenCharts/dylanpersonguy-opencharts-0.3.0.tgz
+> pnpm add /path/to/OpenCharts/dylanpersonguy-opencharts-0.3.0.tgz
 > ```
 >
 > Once it is published, this becomes:
 
 ```bash
-npm install @dylanpersonguy/opencharts
+pnpm add @dylanpersonguy/opencharts
 ```
 
 ```tsx
@@ -192,11 +192,12 @@ Tailwind.
 
 ### Run this repository
 
-> Requires **Node 20+**.
+> Requires **Node 22.13+** and **pnpm 11** (`packageManager` in package.json).
+> This repository uses pnpm only.
 
 ```bash
-npm install
-npm run dev
+pnpm install
+pnpm run dev
 ```
 
 Open the printed local URL (e.g. `http://localhost:5173`). The app boots straight
@@ -206,8 +207,8 @@ set a size in the order ticket, and go long or short.
 To build for production:
 
 ```bash
-npm run build      # outputs to dist/
-npm run preview    # serve the production build locally
+pnpm run build      # outputs to dist/
+pnpm run preview    # serve the production build locally
 ```
 
 ## What's real and what's simulated
@@ -394,8 +395,8 @@ scripts/
 
 ## Building on OpenCharts
 
-Everything below is a real extension point in the code, not a roadmap. `npm run
-typecheck` and `npm run test` are the two gates; TypeScript runs in `strict` mode
+Everything below is a real extension point in the code, not a roadmap. `pnpm run
+typecheck` and `pnpm run test` are the two gates; TypeScript runs in `strict` mode
 with `noUncheckedIndexedAccess` and `noUnusedLocals`, and `@/` resolves to
 `src/`.
 
@@ -447,13 +448,13 @@ periods). Add an indicator there and the guards apply automatically.
 All seven are expected to pass before a PR, and all seven pass on `main`:
 
 ```bash
-npm run typecheck      # tsc --noEmit, strict, zero errors
-npm run lint           # ESLint 9 flat config, zero errors *and* zero warnings
-npm run test           # Vitest — 200 tests
-npm run build          # production bundle
-npm run check:size     # first-load payload budget
-npm run build:lib      # the npm package; fails if any CSS escapes the scope
-npm run check:package  # the built package matches its exports
+pnpm run typecheck      # tsc --noEmit, strict, zero errors
+pnpm run lint           # ESLint 9 flat config, zero errors *and* zero warnings
+pnpm run test           # Vitest — 200 tests
+pnpm run build          # production bundle
+pnpm run check:size     # first-load payload budget
+pnpm run build:lib      # the npm package; fails if any CSS escapes the scope
+pnpm run check:package  # the built package matches its exports
 ```
 
 GitHub Actions runs all seven on every pull request (`.github/workflows/ci.yml`),
@@ -665,12 +666,17 @@ Pair it with `showNotifications={false}` to replace the built-in toasts.
 
 [`examples/binance-adapter/`](examples/binance-adapter/) is a complete live
 adapter for Binance's public API in a single file: REST klines, book-ticker
-websocket streams, reconnect with backoff, composed with the bundled paper
-engine so you can trade live prices risk-free.
+and kline websocket streams, reconnect with backoff, composed with the bundled
+paper engine so you can trade live prices risk-free.
 
 ```bash
-VITE_ADAPTER=binance npm run dev
+VITE_ADAPTER=binance pnpm run dev
 ```
+
+`VITE_ADAPTER=live` picks a live source at load: Binance, then Hyperliquid
+market data (read-only) where Binance is blocked or unreachable, then the bundled
+demo data. For a production build, allow Binance in the CSP with
+`VITE_CSP_EXTRA_CONNECT` (see `.github/workflows/deploy-demo.yml`).
 
 It is the same terminal in the screenshot above, with nothing patched — only a
 different adapter installed.
@@ -722,7 +728,7 @@ cp .env.example .env.local
 #   VITE_ADAPTER=hyperliquid
 #   VITE_HL_NETWORK=testnet
 #   VITE_HL_BUILDER_ADDRESS=0xYourBuilderAddress   # optional on testnet
-npm run dev
+pnpm run dev
 ```
 
 Connect a wallet, click **Enable trading** (two signatures: the trading key, then the fee), fund the account
@@ -736,7 +742,7 @@ perps account value to receive fees; see [docs/OPERATIONS.md](docs/OPERATIONS.md
 VITE_HL_NETWORK=mainnet
 VITE_HL_BUILDER_ADDRESS=0xYourBuilderAddress
 VITE_HL_BUILDER_FEE=100
-npm run build && npm run check:size
+pnpm run build && pnpm run check:size
 ```
 
 Before going live: work through [docs/COMPLIANCE_CHECKLIST.md](docs/COMPLIANCE_CHECKLIST.md), set up the
@@ -813,17 +819,17 @@ network requests. Drop those components if you want a strictly offline build.
 
 | Command | Description |
 | --- | --- |
-| `npm run dev` | Start the Vite dev server |
-| `npm run dev:ci` | Dev server bound to `0.0.0.0:5173` |
-| `npm run build` | Production build to `dist/` |
-| `npm run check:size` | Fail if the first-load payload exceeds its budget (run after `build`) |
-| `npm run build:lib` | Build the npm package into `dist-lib/` (fails if any CSS escapes the scope) |
-| `npm run check:package` | Verify the package matches its `exports` (run after `build:lib`) |
-| `npm run preview` | Preview the production build |
-| `npm run typecheck` | Type-check the project with `tsc` |
-| `npm run test` | Run the Vitest unit tests |
-| `npm run test:watch` | Run tests in watch mode |
-| `npm run lint` | ESLint 9 (flat config in `eslint.config.js`) |
+| `pnpm run dev` | Start the Vite dev server |
+| `pnpm run dev:ci` | Dev server bound to `0.0.0.0:5173` |
+| `pnpm run build` | Production build to `dist/` |
+| `pnpm run check:size` | Fail if the first-load payload exceeds its budget (run after `build`) |
+| `pnpm run build:lib` | Build the npm package into `dist-lib/` (fails if any CSS escapes the scope) |
+| `pnpm run check:package` | Verify the package matches its `exports` (run after `build:lib`) |
+| `pnpm run preview` | Preview the production build |
+| `pnpm run typecheck` | Type-check the project with `tsc` |
+| `pnpm run test` | Run the Vitest unit tests |
+| `pnpm run test:watch` | Run tests in watch mode |
+| `pnpm run lint` | ESLint 9 (flat config in `eslint.config.js`) |
 | `node scripts/fetch-demo-data.mjs` | Refresh bundled real OHLC |
 
 ## Tech stack
@@ -868,7 +874,7 @@ and Vitest.
   and positions table at the component level. The chart itself is verified by
   driving the running app, not by unit tests. Playwright is a declared dev
   dependency but no end-to-end specs are checked in.
-- The production `build` runs Vite only; run `npm run typecheck` separately for
+- The production `build` runs Vite only; run `pnpm run typecheck` separately for
   full type checking.
 
 ## Contributing

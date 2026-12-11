@@ -20,22 +20,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # pnpm only. The version comes from package.json "packageManager".
+      - uses: pnpm/action-setup@v4
+
+      # pnpm 11 needs Node >= 22.13.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: 22
+          cache: pnpm
 
       - name: Install dependencies
-        run: npm ci
+        run: pnpm install --frozen-lockfile
 
       - name: Typecheck
-        run: npm run typecheck
+        run: pnpm run typecheck
 
       - name: Unit tests
-        run: npm run test
+        run: pnpm run test
 
       - name: Build
-        run: npm run build
+        run: pnpm run build
 
       # The browser binary is large; cache it keyed on the resolved Playwright version.
       - name: Resolve Playwright version
@@ -51,15 +55,15 @@ jobs:
 
       - name: Install Chromium
         if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: npx playwright install --with-deps chromium
+        run: pnpm exec playwright install --with-deps chromium
 
       - name: Install Chromium system dependencies
         if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: npx playwright install-deps chromium
+        run: pnpm exec playwright install-deps chromium
 
       # Every network call is intercepted by a fake Hyperliquid; nothing leaves the runner.
       - name: Browser e2e
-        run: npm run e2e:hl
+        run: pnpm run e2e:hl
 
       - name: Upload Playwright report
         if: failure()

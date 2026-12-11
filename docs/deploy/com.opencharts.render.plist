@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  OpenCharts render service as a macOS LaunchAgent (see docs/RENDER_SERVICE.md).
+  Replace __OPENCHARTS_DIR__ and __HOME__, copy to ~/Library/LaunchAgents/ and:
+    launchctl load ~/Library/LaunchAgents/com.opencharts.render.plist
+-->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.opencharts.render</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/zsh</string>
+    <string>-lc</string>
+    <string>cd "__OPENCHARTS_DIR__" &amp;&amp; exec pnpm run oc:serve</string>
+  </array>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/opencharts-render.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/opencharts-render.log</string>
+</dict>
+</plist>

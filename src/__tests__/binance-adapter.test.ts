@@ -4,6 +4,8 @@ import {
   buildStreamUrl,
   createBinanceMarketData,
   fromBinancePair,
+  klineFrameToEvent,
+  klineStreamName,
   klineToCandle,
   toBinancePair,
   type BinanceKline,
@@ -311,6 +313,120 @@ describe("createBinanceMarketData with a Binance Alpha symbol", () => {
       await vi.advanceTimersByTimeAsync(10_000);
       expect(seen).toHaveLength(2);
       expect(source.getConnectionState?.()).toBe("disconnected");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe("createBinanceMarketData live klines", () => {
+  const KLINE_FRAME = {
+    t: 1_700_000_000_000,
+    s: "BTCUSDT",
+    i: "4h",
+    o: "42000",
+    h: "42500",
+    l: "41800",
+    c: "42300",
+    v: "1234.5",
+  };
+
+  function setup() {
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      onopen: (() => void) | null = null;
+      onmessage: ((e: { data: string }) => void) | null = null;
+      onclose: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      close = vi.fn();
+      send = vi.fn();
+      constructor(public url: string) {
+        sockets.push(this);
+      }
+    }
+    const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => [KLINE] }) as unknown as typeof fetch;
+    const source = createBinanceMarketData({
+      symbols: ["BTCUSD", "ETHUSD"],
+      fetchImpl,
+      webSocketImpl: FakeSocket as unknown as typeof WebSocket,
+    });
+    const sent = (i = 0) =>
+      sockets[i]!.send.mock.calls.map(([raw]) => JSON.parse(String(raw)) as { method: string; params: string[] });
+    return { source, sockets, sent };
+  }
+
+  it("names kline streams the way Binance expects", () => {
+    expect(klineStreamName("BTCUSDT", "4h")).toBe("btcusdt@kline_4h");
+  });
+
+  it("maps a kline frame to a candle event with its volume", () => {
+    expect(klineFrameToEvent(KLINE_FRAME)).toEqual({
+      type: "candle",
+      symbol: "BTCUSD",
+      timeframe: "4h",
+      open: 42_000,
+      high: 42_500,
+      low: 41_800,
+      close: 42_300,
+      volume: 1234.5,
+      timestamp: 1_700_000_000,
+    });
+    expect(klineFrameToEvent({ ...KLINE_FRAME, s: "NOPEUSDT" })).toBeNull();
+    expect(klineFrameToEvent({ ...KLINE_FRAME, v: "x" })).toBeNull();
+  });
+
+  it("subscribes the charted kline once the socket is open, and not for scroll-back pages", async () => {
+    const { source, sockets, sent } = setup();
+    source.connect?.();
+    await source.getCandles({ symbol: "BTCUSD", timeframe: "4h" });
+    expect(sockets[0]!.send).not.toHaveBeenCalled();
+
+    sockets[0]!.onopen?.();
+    expect(sent()).toEqual([{ method: "SUBSCRIBE", params: ["btcusdt@kline_4h"], id: 1 }]);
+
+    await source.getCandles({ symbol: "BTCUSD", timeframe: "4h", toMs: 1_000 });
+    await source.getCandles({ symbol: "BTCUSD", timeframe: "4h" });
+    expect(sent()).toHaveLength(1);
+
+    await source.getCandles({ symbol: "ETHUSD", timeframe: "1d" });
+    expect(sent()[1]).toEqual({ method: "SUBSCRIBE", params: ["ethusdt@kline_1d"], id: 2 });
+  });
+
+  it("emits candle events from kline frames", () => {
+    const { source, sockets } = setup();
+    const seen: unknown[] = [];
+    source.subscribe((e) => seen.push(e));
+    source.connect?.();
+    sockets[0]!.onopen?.();
+    sockets[0]!.onmessage?.({ data: JSON.stringify({ result: null, id: 1 }) });
+    sockets[0]!.onmessage?.({
+      data: JSON.stringify({ stream: "btcusdt@kline_4h", data: { e: "kline", s: "BTCUSDT", k: KLINE_FRAME } }),
+    });
+    expect(seen).toEqual([expect.objectContaining({ type: "candle", symbol: "BTCUSD", volume: 1234.5 })]);
+  });
+
+  it("drops the oldest kline beyond the cap and re-subscribes after a reconnect", async () => {
+    vi.useFakeTimers();
+    try {
+      const { source, sockets, sent } = setup();
+      source.connect?.();
+      sockets[0]!.onopen?.();
+      for (const tf of ["1m", "5m", "15m", "30m", "1h"]) {
+        await source.getCandles({ symbol: "BTCUSD", timeframe: tf });
+      }
+      expect(sent().at(-1)).toEqual({ method: "UNSUBSCRIBE", params: ["btcusdt@kline_1m"], id: 6 });
+
+      sockets[0]!.onclose?.();
+      await vi.advanceTimersByTimeAsync(1_000);
+      sockets[1]!.onopen?.();
+      expect(sent(1)).toEqual([
+        {
+          method: "SUBSCRIBE",
+          params: ["btcusdt@kline_5m", "btcusdt@kline_15m", "btcusdt@kline_30m", "btcusdt@kline_1h"],
+          id: 7,
+        },
+      ]);
+      source.disconnect?.();
     } finally {
       vi.useRealTimers();
     }

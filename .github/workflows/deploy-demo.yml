@@ -27,18 +27,29 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      # pnpm only. The version comes from package.json "packageManager".
+      - uses: pnpm/action-setup@v4
+
+      # pnpm 11 needs Node >= 22.13.
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: npm
+          node-version: 22
+          cache: pnpm
 
-      - run: npm ci
+      - run: pnpm install --frozen-lockfile
 
       # BASE_PATH makes asset URLs resolve under /<repo>/ on project Pages.
+      # VITE_ADAPTER=live: Binance live data, falling back to Hyperliquid, then
+      # the bundled demo. The CSP must allow Binance's REST and socket origins.
       - name: Build
-        run: npm run build
+        run: pnpm run build
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
+          VITE_ADAPTER: live
+          VITE_CSP_EXTRA_CONNECT: >-
+            https://api.binance.com wss://stream.binance.com:9443
+            https://fapi.binance.com wss://fstream.binance.com
+            https://www.binance.com
 
       - uses: actions/configure-pages@v5
 

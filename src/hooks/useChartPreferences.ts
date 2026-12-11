@@ -18,6 +18,8 @@ export interface ChartPreferences {
   stayInDrawingMode: boolean;
   /** Plugin IDs that are currently active (persisted across page loads). */
   activePlugins: string[];
+  /** Indicator types currently enabled (persisted across page loads). */
+  activeIndicators: string[];
   // ── Appearance (Chart Settings dialog) ──
   /** Hex override for up candles; empty string = theme default. */
   candleUpColor: string;
@@ -60,13 +62,14 @@ type TraderPrefs = Record<string, string>;
 const CHART_PREFS_UPDATED_EVENT = "chart-preferences-updated";
 
 const DEFAULT_CHART_PREFS: ChartPreferences = {
-  showBidLine: true,
-  showAskLine: true,
+  showBidLine: false,
+  showAskLine: false,
   overlayPositionsOnChart: true,
   drawingMagnet: false,
   magnetMode: "none",
   stayInDrawingMode: false,
   activePlugins: [],
+  activeIndicators: [],
   candleUpColor: "",
   candleDownColor: "",
   colorBackground: "",
@@ -215,6 +218,10 @@ export function getChartPreferencesFromStorage(): ChartPreferences {
   result.magnetMode =
     toMagnetMode(prefs.magnetMode) ?? (toBool(prefs.drawingMagnet, false) ? "weak" : "none");
   result.activePlugins = toStringArray(prefs.activePlugins, DEFAULT_CHART_PREFS.activePlugins);
+  result.activeIndicators = toStringArray(
+    prefs.activeIndicators,
+    DEFAULT_CHART_PREFS.activeIndicators,
+  );
   return result;
 }
 

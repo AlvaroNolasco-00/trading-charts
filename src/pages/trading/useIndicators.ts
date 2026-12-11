@@ -96,6 +96,9 @@ const SQUEEZE_CROSS_COLORS: Record<SqueezeState, string | null> = {
   off: "#9c9c9c",
 };
 
+/** Indicator series by key ("SQZMOM-hist", "DMI-adx", …), as the hook created them. */
+export type IndicatorSeriesMap = Map<string, ISeriesApi<"Line"> | ISeriesApi<"Histogram">>;
+
 export function useIndicators(
   chartRef: React.RefObject<IChartApi | null>,
   candleSeriesRef: React.RefObject<ISeriesApi<"Candlestick"> | null>,
@@ -103,10 +106,8 @@ export function useIndicators(
   activeIndicators: IndicatorType[],
   isDark: boolean,
   showVolume = true,
-): void {
-  const indicatorSeriesRef = useRef<Map<string, ISeriesApi<"Line"> | ISeriesApi<"Histogram">>>(
-    new Map(),
-  );
+): React.RefObject<IndicatorSeriesMap> {
+  const indicatorSeriesRef = useRef<IndicatorSeriesMap>(new Map());
   const primitivesRef = useRef<
     { series: ISeriesApi<"Line" | "Histogram">; primitive: ISeriesPrimitive<Time> }[]
   >([]);
@@ -416,4 +417,6 @@ export function useIndicators(
     // chartRef/candleSeriesRef are stable refs; colors derived from isDark dep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeIndicators, chartData, isDark, periods, showVolume]);
+
+  return indicatorSeriesRef;
 }

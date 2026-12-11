@@ -2,6 +2,7 @@ import {
   ArrowDownToLine,
   ArrowUpFromLine,
   Bell,
+  Camera,
   ClipboardCopy,
   ListTree,
   RotateCcw,
@@ -34,6 +35,8 @@ export interface ChartContextMenuProps {
   onRemoveAllDrawings?: () => void;
   onClearIndicators?: () => void;
   onOpenSettings: () => void;
+  onDownloadScreenshot?: () => void;
+  onCopyScreenshot?: () => void;
 }
 
 function MenuItem({
@@ -141,6 +144,8 @@ export function ChartContextMenu(props: ChartContextMenuProps) {
     onRemoveAllDrawings,
     onClearIndicators,
     onOpenSettings,
+    onDownloadScreenshot,
+    onCopyScreenshot,
   } = props;
 
   const menuRef = useRef<HTMLDivElement>(null);
@@ -232,6 +237,27 @@ export function ChartContextMenu(props: ChartContextMenuProps) {
             danger
             onClick={() => {
               onClearIndicators();
+              onClose();
+            }}
+          />
+        )}
+        {(onDownloadScreenshot || onCopyScreenshot) && <Separator />}
+        {onDownloadScreenshot && (
+          <MenuItem
+            icon={<Camera className="h-3.5 w-3.5" />}
+            label="Download screenshot"
+            onClick={() => {
+              onDownloadScreenshot();
+              onClose();
+            }}
+          />
+        )}
+        {onCopyScreenshot && (
+          <MenuItem
+            icon={<ClipboardCopy className="h-3.5 w-3.5" />}
+            label="Copy screenshot"
+            onClick={() => {
+              onCopyScreenshot();
               onClose();
             }}
           />

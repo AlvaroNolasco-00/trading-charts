@@ -41,6 +41,19 @@ export interface VolumeProfileOptions {
   pocWidth: number;
   /** Fill behind the profile's price range. */
   boxColor: string;
+  /**
+   * Fixed input instead of the visible range: e.g. intrabar bars of the last N
+   * chart bars, with the price range of those chart bars (render service).
+   */
+  fixedSource?: FixedProfileSource | null;
+}
+
+export interface FixedProfileSource {
+  bars: ProfileBar[];
+  min: number;
+  max: number;
+  /** Open time (unix seconds) of the first chart bar of the window: the box starts there. */
+  fromTime?: number;
 }
 
 const DEFAULT_OPTIONS: VolumeProfileOptions = {
@@ -80,20 +93,32 @@ export interface VolumeProfile {
   valueAreaHigh: number;
 }
 
-/** Pure profile computation, exported for tests. */
+/**
+ * Pure profile computation, exported for tests.
+ *
+ * `range` fixes the price range (e.g. the high/low of the chart bars of the
+ * window while `bars` are finer intrabar bars); each bar is then clipped to it.
+ * Without it the range is the bars' own high/low.
+ */
 export function computeVolumeProfile(
   bars: readonly ProfileBar[],
   rowCount: number,
   valueAreaPercent: number,
+  range?: { min: number; max: number },
 ): VolumeProfile | null {
   if (bars.length === 0 || rowCount < 1) return null;
   let min = Infinity;
   let max = -Infinity;
-  for (const b of bars) {
-    if (b.low < min) min = b.low;
-    if (b.high > max) max = b.high;
+  if (range) {
+    min = range.min;
+    max = range.max;
+  } else {
+    for (const b of bars) {
+      if (b.low < min) min = b.low;
+      if (b.high > max) max = b.high;
+    }
   }
-  if (!Number.isFinite(min) || !Number.isFinite(max)) return null;
+  if (!Number.isFinite(min) || !Number.isFinite(max) || max < min) return null;
   if (max === min) max = min + Math.max(Math.abs(min) * 1e-6, 1e-9);
 
   const step = (max - min) / rowCount;
@@ -104,9 +129,12 @@ export function computeVolumeProfile(
     down: 0,
   }));
 
-  for (const b of bars) {
-    if (!(b.volume > 0)) continue;
-    const isUp = b.close >= b.open;
+  for (const b0 of bars) {
+    if (!(b0.volume > 0)) continue;
+    const isUp = b0.close >= b0.open;
+    // Clip to the range (a no-op when the range comes from the bars themselves).
+    const b = { high: Math.min(b0.high, max), low: Math.max(b0.low, min), volume: b0.volume };
+    if (b.high < b.low) continue;
     const span = b.high - b.low;
     const first = Math.min(rowCount - 1, Math.max(0, Math.floor((b.low - min) / step)));
     const last = Math.min(rowCount - 1, Math.max(0, Math.floor((b.high - min) / step)));
@@ -167,8 +195,8 @@ interface RenderRow {
 interface RenderData {
   rows: RenderRow[];
   pocY: number | null;
-  /** Vertical extent of the profile, for the background box. */
-  box: { top: number; bottom: number } | null;
+  /** Extent of the profile, for the background box (left: anchor x, 0 = pane edge). */
+  box: { top: number; bottom: number; left: number } | null;
   options: VolumeProfileOptions;
 }
 
@@ -187,8 +215,9 @@ class VolumeProfileRenderer implements ISeriesPrimitivePaneRenderer {
       const right = bitmapSize.width;
       if (box) {
         const top = Math.round(box.top * vr);
+        const left = Math.max(0, Math.round(box.left * hr));
         ctx.fillStyle = options.boxColor;
-        ctx.fillRect(0, top, right, Math.round(box.bottom * vr) - top);
+        ctx.fillRect(left, top, right - left, Math.round(box.bottom * vr) - top);
       }
       for (const r of rows) {
         const top = Math.round(r.yTop * vr);
@@ -202,9 +231,11 @@ class VolumeProfileRenderer implements ISeriesPrimitivePaneRenderer {
         ctx.fillRect(right - upWidth - downWidth, top, downWidth, h);
       }
       if (pocY != null) {
+        // From the profile's anchor (like the box), or the pane edge for the visible range.
+        const left = box ? Math.max(0, Math.round(box.left * hr)) : 0;
         const thickness = Math.max(1, Math.round(options.pocWidth * vr));
         ctx.fillStyle = options.pocColor;
-        ctx.fillRect(0, Math.round(pocY * vr - thickness / 2), right, thickness);
+        ctx.fillRect(left, Math.round(pocY * vr - thickness / 2), right - left, thickness);
       }
     });
   }
@@ -257,6 +288,14 @@ export class VisibleRangeVolumeProfile extends PluginBase {
 
   /** Recompute the profile for the bars currently in view (cached by range). */
   private _computeProfile(): VolumeProfile | null {
+    const fixed = this._options.fixedSource;
+    if (fixed) {
+      if (this._cacheKey !== "fixed") {
+        this._cacheKey = "fixed";
+        this._profile = computeVolumeProfile(fixed.bars, this._options.rows, this._options.valueAreaPercent, fixed);
+      }
+      return this._profile;
+    }
     const range = this.chart.timeScale().getVisibleLogicalRange();
     if (!range) return null;
     const candles = this.series.data() as readonly CandleItem[];
@@ -329,7 +368,14 @@ export class VisibleRangeVolumeProfile extends PluginBase {
     const pocY = this.series.priceToCoordinate((poc.priceLow + poc.priceHigh) / 2);
     const top = this.series.priceToCoordinate(profile.rows[profile.rows.length - 1]!.priceHigh);
     const bottom = this.series.priceToCoordinate(profile.rows[0]!.priceLow);
-    const box = top != null && bottom != null ? { top, bottom } : null;
+    let left = 0;
+    const from = this._options.fixedSource?.fromTime;
+    if (from != null) {
+      const ts = this.chart.timeScale();
+      const x = ts.timeToCoordinate(from as Time);
+      if (x != null) left = Math.max(0, x - ts.options().barSpacing / 2);
+    }
+    const box = top != null && bottom != null ? { top, bottom, left } : null;
     return { rows, pocY, box, options: this._options };
   }
 }

@@ -19,6 +19,7 @@ import { Clock, ListTree } from "lucide-react";
 import {
   type Dispatch,
   type MouseEvent as ReactMouseEvent,
+  type MutableRefObject,
   type SetStateAction,
   useCallback,
   useEffect,
@@ -27,18 +28,17 @@ import {
   useState,
 } from "react";
 import { useChartPreferences } from "../../hooks/useChartPreferences.ts";
-import { BandsIndicator } from "../../lib/chart-plugins/bands-indicator/bands-indicator.ts";
-import { DeltaTooltipPrimitive } from "../../lib/chart-plugins/delta-tooltip/delta-tooltip.ts";
+import {
+  composeChartScreenshot,
+  copyCanvasToClipboard,
+  downloadCanvas,
+  screenshotFilename,
+} from "../../lib/chart-screenshot.ts";
 import {
   detectCrossings,
   playAlertBeep,
 } from "../../lib/chart-plugins/drawing-tools/line-alerts.ts";
 import { DrawingToolsManager } from "../../lib/chart-plugins/drawing-tools/manager.ts";
-import { CrosshairHighlightPrimitive } from "../../lib/chart-plugins/highlight-bar-crosshair/highlight-bar-crosshair.ts";
-import { SessionBreaks } from "../../lib/chart-plugins/session-breaks/session-breaks.ts";
-import { SessionHighlighting } from "../../lib/chart-plugins/session-highlighting/session-highlighting.ts";
-import { TooltipPrimitive } from "../../lib/chart-plugins/tooltip/tooltip.ts";
-import { VisibleRangeVolumeProfile } from "../../lib/chart-plugins/volume-profile/visible-range-volume-profile.ts";
 import type { IndicatorType } from "../../lib/indicators.ts";
 import { cn } from "../../lib/utils.ts";
 import { api } from "../../services/api.ts";
@@ -55,6 +55,7 @@ import {
   type Timeframe,
 } from "./constants.ts";
 import { ChartContextMenu } from "./ChartContextMenu.tsx";
+import { attachPlugins, detachPlugins } from "./chartPlugins.ts";
 import { ChartSettingsDialog } from "./ChartSettingsDialog.tsx";
 import {
   DrawingContextMenu,
@@ -266,6 +267,8 @@ export interface ChartPanelProps {
   onClearDrawings?: () => void;
   /** Context-menu "Remove N indicators". */
   onClearIndicators?: () => void;
+  /** Parent reads this ref to trigger a screenshot (toolbar camera button). */
+  screenshotRef?: MutableRefObject<((mode: "download" | "copy") => void) | null>;
   /**
    * Session replay is active — candles are a historical slice, so the
    * staleness watchdog must not treat the old last-bar as a data gap.
@@ -273,57 +276,6 @@ export interface ChartPanelProps {
   isReplaying?: boolean;
 }
 
-// ── Chart plugin overlays ─────────────────────────────────────────────────────
-
-function getForexSessionColor(utcHour: number): string {
-  if (utcHour >= 22 || utcHour < 8) return "rgba(255,200,50,0.04)";
-  if (utcHour >= 8 && utcHour < 16) return "rgba(50,200,255,0.04)";
-  if (utcHour >= 13) return "rgba(255,80,80,0.04)";
-  return "transparent";
-}
-
-const forexSessionHighlighter = (date: Time): string =>
-  getForexSessionColor(new Date((date as number) * 1000).getUTCHours());
-
-interface PluginBuildCtx {
-  isDark: boolean;
-  timeframe: Timeframe;
-  symbolCategory?: string;
-  /** Live volume histogram series; read lazily because the chart may be recreated. */
-  getVolumeSeries?: () => ISeriesApi<"Histogram"> | null;
-}
-
-const EQUITY_CATEGORY = /stock|equit|share|etf|index|indices/i;
-
-// Session breaks are intraday-only — on daily+ charts every bar is already a
-// full session. Equities/indices reset at 09:30 New York (RTH open); forex,
-// crypto and everything else reset at 00:00 UTC.
-function buildSessionBreaks(ctx: PluginBuildCtx): ISeriesPrimitive<Time> | null {
-  const intervalMs = TF_INTERVAL_MS[ctx.timeframe] ?? 60_000;
-  if (intervalMs >= 86_400_000) return null;
-  return new SessionBreaks({
-    color: ctx.isDark ? "rgba(130, 150, 190, 0.5)" : "rgba(90, 110, 150, 0.45)",
-    sessionStart: EQUITY_CATEGORY.test(ctx.symbolCategory ?? "") ? "ny-0930" : "utc-midnight",
-  });
-}
-
-const PLUGIN_FACTORIES: Record<string, (ctx: PluginBuildCtx) => ISeriesPrimitive<Time> | null> = {
-  crosshair: ({ isDark }) =>
-    new CrosshairHighlightPrimitive({
-      color: isDark ? "rgba(255,255,255,0.05)" : "rgba(0,0,0,0.05)",
-    }),
-  session: () => new SessionHighlighting(forexSessionHighlighter),
-  "session-breaks": buildSessionBreaks,
-  bands: () => new BandsIndicator(),
-  tooltip: () => new TooltipPrimitive({}),
-  "delta-tooltip": () => new DeltaTooltipPrimitive({}),
-  "volume-profile": ({ getVolumeSeries }) =>
-    new VisibleRangeVolumeProfile(getVolumeSeries ?? (() => null)),
-};
-
-function buildPlugin(id: string, ctx: PluginBuildCtx): ISeriesPrimitive<Time> | null {
-  return PLUGIN_FACTORIES[id]?.(ctx) ?? null;
-}
 
 // Shared OHLCV legend shape — derive the percent change once at the call site
 // so the crosshair, candle, and tick paths all produce identical legend objects.
@@ -574,34 +526,6 @@ function applyBidAskLines(
   });
 }
 
-function detachPlugins(series: ISeriesApi<"Candlestick">, list: ISeriesPrimitive<Time>[]): void {
-  for (const p of list) {
-    try {
-      series.detachPrimitive(p);
-    } catch {
-      /* stale ref */
-    }
-  }
-}
-
-function attachPlugins(
-  series: ISeriesApi<"Candlestick">,
-  ids: string[],
-  ctx: PluginBuildCtx,
-  list: ISeriesPrimitive<Time>[],
-): void {
-  for (const id of ids) {
-    const p = buildPlugin(id, ctx);
-    if (p) {
-      try {
-        series.attachPrimitive(p);
-        list.push(p);
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-}
 
 // ── Server-data (setData) helpers ────────────────────────────────────────────
 // Extracted from the historical-fetch / periodic-sync effect so its body stays
@@ -925,20 +849,6 @@ function OhlcvLegendRow({ legend, pipDigits }: { legend: OhlcvLegend; pipDigits:
   );
 }
 
-function BidAskRow({ tick, pipDigits }: { tick: TickData; pipDigits: number }) {
-  const spread = ((tick.ask - tick.bid) * 10 ** pipDigits).toFixed(1);
-  return (
-    <div className="flex items-center gap-2 text-[10px] font-mono">
-      <span className="text-muted-foreground/50">Bid</span>
-      <span className="text-[#0ecb81]/80">{tick.bid.toFixed(pipDigits)}</span>
-      <span className="text-muted-foreground/50">Ask</span>
-      <span className="text-[#f6465d]/80">{tick.ask.toFixed(pipDigits)}</span>
-      <span className="text-muted-foreground/50">Spread</span>
-      <span className="text-foreground/50">{spread}</span>
-    </div>
-  );
-}
-
 // Symbol / timeframe / OHLCV / countdown header in the chart's top-left corner.
 // Extracted so the visibility branching doesn't inflate ChartPanel's CC.
 function ChartLegendHeader({
@@ -946,7 +856,6 @@ function ChartLegendHeader({
   timeframe,
   legend,
   countdown,
-  tick,
   pipDigits,
   showOhlcLegend,
   showCountdown,
@@ -955,7 +864,6 @@ function ChartLegendHeader({
   timeframe: Timeframe;
   legend: OhlcvLegend | null;
   countdown: string;
-  tick?: TickData;
   pipDigits: number;
   showOhlcLegend: boolean;
   showCountdown: boolean;
@@ -975,8 +883,6 @@ function ChartLegendHeader({
           </span>
         )}
       </div>
-      {/* Secondary info row: Bid / Ask / Spread */}
-      {tick && <BidAskRow tick={tick} pipDigits={pipDigits} />}
     </div>
   );
 }
@@ -1117,6 +1023,7 @@ export function ChartPanel({
   onQuickOrder,
   onClearDrawings,
   onClearIndicators,
+  screenshotRef,
   isReplaying = false,
 }: ChartPanelProps) {
   const queryClient = useQueryClient();
@@ -1395,6 +1302,41 @@ export function ChartPanel({
     chart.priceScale("right").applyOptions({ autoScale: true });
     chart.timeScale().scrollToRealTime();
   }, []);
+
+  const handleScreenshot = useCallback(
+    (mode: "download" | "copy") => {
+      const chart = chartRef.current;
+      if (!chart) return;
+      const meta = { symbol: selectedSymbol, timeframe, isDark };
+      try {
+        const canvas = composeChartScreenshot(chart, meta);
+        if (mode === "copy") {
+          void copyCanvasToClipboard(canvas).then((ok) =>
+            ok
+              ? toast.success("Copied", "Chart screenshot copied to clipboard")
+              : toast.error("Copy failed", "Clipboard image copy is unavailable here"),
+          );
+        } else {
+          void downloadCanvas(canvas, screenshotFilename(meta)).then((ok) =>
+            ok
+              ? toast.success("Saved", "Chart screenshot downloaded")
+              : toast.error("Screenshot failed", "Could not encode image"),
+          );
+        }
+      } catch {
+        toast.error("Screenshot failed", "Could not capture the chart");
+      }
+    },
+    [selectedSymbol, timeframe, isDark],
+  );
+
+  useEffect(() => {
+    if (!screenshotRef) return;
+    screenshotRef.current = handleScreenshot;
+    return () => {
+      screenshotRef.current = null;
+    };
+  }, [screenshotRef, handleScreenshot]);
 
   const handleCopyPrice = useCallback(
     (price: number) => {
@@ -1999,7 +1941,6 @@ export function ChartPanel({
         timeframe={timeframe}
         legend={legend}
         countdown={countdownText}
-        tick={tick}
         pipDigits={pipDigits}
         showOhlcLegend={chartPrefs.showOhlcLegend}
         showCountdown={chartPrefs.showCountdown}
@@ -2110,6 +2051,8 @@ export function ChartPanel({
           onRemoveAllDrawings={onClearDrawings}
           onClearIndicators={onClearIndicators}
           onOpenSettings={() => setShowChartSettings(true)}
+          onDownloadScreenshot={() => handleScreenshot("download")}
+          onCopyScreenshot={() => handleScreenshot("copy")}
         />
       )}
 

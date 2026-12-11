@@ -1,0 +1,8 @@
+{
+  // Node-side code of the render service and its CLI (not part of the published library).
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "types": ["node"]
+  },
+  "include": ["server", "scripts/opencharts-render.ts", "src/render/types.ts", "vite-env.d.ts"]
+}

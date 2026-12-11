@@ -8,6 +8,7 @@ import {
   ArrowUpRight,
   BarChart3,
   CalendarDays,
+  Camera,
   ChevronDown,
   Circle,
   Clock,
@@ -48,19 +49,18 @@ import {
   type IndicatorConfig,
   type IndicatorType,
 } from "../../lib/indicators.ts";
-import { cn, formatNumber } from "../../lib/utils.ts";
+import { cn } from "../../lib/utils.ts";
 import {
   type DrawingLine,
   type DrawingTool,
   type MagnetMode,
   REPLAY_ENABLED,
-  TIMEFRAMES,
+  VISIBLE_TIMEFRAMES,
   type Timeframe,
 } from "./constants.ts";
 import { ChartTemplatesMenu } from "./ChartTemplatesMenu.tsx";
 import { isHyperliquidMode } from "../../hyperliquid/ui/mode.ts";
 import { ReplayHUD } from "./ReplayHUD.tsx";
-import { getPipDigits } from "./utils.ts";
 
 export interface ChartToolbarProps {
   selectedSymbol: string;
@@ -89,18 +89,6 @@ export interface ChartToolbarProps {
   onRightPanel: (p: "order" | "dom" | "watchlist" | "news" | "tv-analysis") => void;
   showRightPanel: boolean;
   onToggleRightPanel: () => void;
-  tick?: { bid: number; ask: number; timestamp: number };
-  symbolInfo?: {
-    tickSize?: number;
-    pipSize?: number;
-    lotSize?: number;
-    minLot?: number;
-    maxLot?: number;
-    lotStep?: number;
-    contractSize?: number;
-    marginPercent?: number;
-    commission?: number;
-  };
   isReplaying?: boolean;
   /** Account whose sessions can be replayed — mounts the replay HUD when set. */
   replayAccountId?: string | null;
@@ -114,6 +102,8 @@ export interface ChartToolbarProps {
   onCycleMagnet?: () => void;
   stayInDrawingMode?: boolean;
   onToggleStayInDrawingMode?: () => void;
+  /** Camera button: click downloads a PNG, Shift+click copies it to the clipboard. */
+  onScreenshot?: (mode: "download" | "copy") => void;
 }
 
 export function ChartToolbar({
@@ -134,8 +124,6 @@ export function ChartToolbar({
   onRightPanel,
   showRightPanel,
   onToggleRightPanel,
-  tick,
-  symbolInfo,
   isReplaying = false,
   replayAccountId,
   activePlugins = [],
@@ -146,6 +134,7 @@ export function ChartToolbar({
   onCycleMagnet,
   stayInDrawingMode = false,
   onToggleStayInDrawingMode,
+  onScreenshot,
 }: ChartToolbarProps) {
   const [showSymbolSearch, setShowSymbolSearch] = useState(false);
   const [symbolFilter, setSymbolFilter] = useState("");
@@ -155,13 +144,6 @@ export function ChartToolbar({
       s.name.toLowerCase().includes(symbolFilter.toLowerCase()) ||
       (s.category || "").toLowerCase().includes(symbolFilter.toLowerCase()),
   );
-
-  // Spread in pips/points: (ask - bid) / pipSize. Previously this multiplied
-  // by contractSize which produced a meaningless quote-currency-per-lot number
-  // (e.g. 9 pips on GBPJPY rendered as "900").
-  const spread = tick
-    ? ((tick.ask - tick.bid) * 10 ** getPipDigits(symbolInfo, selectedSymbol)).toFixed(1)
-    : "--";
 
   return (
     <div className="flex items-center gap-1 px-2 py-1 border-b border-border bg-card text-xs shrink-0 overflow-x-auto md:overflow-visible flex-nowrap md:flex-wrap no-scrollbar">
@@ -276,31 +258,9 @@ export function ChartToolbar({
         )}
       </div>
 
-      {/* Live Price — bid / ask badges like TradingView */}
-      {tick && (
-        <div className="flex items-center gap-1 md:gap-1.5 px-1.5 md:px-2 border-l border-r border-border shrink-0">
-          <span className="inline-flex items-center gap-1 px-1 md:px-1.5 py-0.5 rounded bg-[#0ecb81]/15 text-[#0ecb81] font-mono font-bold text-[12px] md:text-[13px] tabular-nums tracking-tight">
-            {formatNumber(
-              tick.bid,
-              symbolInfo?.tickSize ? String(symbolInfo.tickSize).split(".")[1]?.length || 2 : 5,
-            )}
-          </span>
-          <span className="text-muted-foreground text-[10px] font-medium">/</span>
-          <span className="inline-flex items-center gap-1 px-1 md:px-1.5 py-0.5 rounded bg-[#f6465d]/15 text-[#f6465d] font-mono font-bold text-[12px] md:text-[13px] tabular-nums tracking-tight">
-            {formatNumber(
-              tick.ask,
-              symbolInfo?.tickSize ? String(symbolInfo.tickSize).split(".")[1]?.length || 2 : 5,
-            )}
-          </span>
-          <span className="text-muted-foreground text-[10px] font-medium ml-0.5 hidden md:inline">
-            Sprd: {spread}
-          </span>
-        </div>
-      )}
-
       {/* Timeframe Selector — locked to 1m while a replay session is active */}
       <div className="flex items-center gap-0.5 ml-1 shrink-0">
-        {TIMEFRAMES.map((tf) => (
+        {VISIBLE_TIMEFRAMES.map((tf) => (
           <button
             key={tf}
             onClick={() => onTimeframeChange(tf)}
@@ -427,6 +387,16 @@ export function ChartToolbar({
           onClick={() => onRightPanel("tv-analysis")}
         />
         <div className="h-4 border-l border-border mx-1" />
+        {onScreenshot && (
+          <button
+            onClick={(e) => onScreenshot(e.shiftKey ? "copy" : "download")}
+            title="Download chart screenshot (Shift+click: copy to clipboard)"
+            aria-label="Chart screenshot"
+            className="px-1.5 py-1 rounded hover:bg-secondary text-muted-foreground"
+          >
+            <Camera className="h-3.5 w-3.5" />
+          </button>
+        )}
         <button
           onClick={onToggleRightPanel}
           className="px-1.5 py-1 rounded hover:bg-secondary text-muted-foreground"

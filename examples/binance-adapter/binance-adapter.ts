@@ -22,7 +22,10 @@ import type { Candle, Symbol } from "../../src/services/schemas.ts";
  *
  * Caveats worth knowing before you ship this:
  *   - Binance restricts access from some jurisdictions, and rate-limits by IP.
- *   - Ticks are best bid/ask (`@bookTicker`), not trades.
+ *   - Ticks are best bid/ask (`@bookTicker`), not trades. The charted bar's
+ *     traded OHLC and volume come from a `@kline_<interval>` stream, subscribed
+ *     on the same socket when its candles are requested (spot and futures;
+ *     Alpha is REST-polled and has no live bar).
  *   - Symbols are hardcoded below; a production adapter would read
  *     `/api/v3/exchangeInfo` and derive tick sizes from the filters.
  */
@@ -126,6 +129,46 @@ export function buildKlineUrl(request: CandleRequest): string | null {
   // backwards. Step back a millisecond.
   if (request.toMs != null) params.set("endTime", String(Math.floor(request.toMs) - 1));
   return `${ENDPOINTS[marketOf(request.symbol)].rest}/klines?${params.toString()}`;
+}
+
+/** At most this many kline streams per socket: the charts on screen, plus a little history. */
+const MAX_KLINE_STREAMS = 4;
+
+/** Stream name for one pair's bars on one interval, e.g. `btcusdt@kline_4h`. */
+export function klineStreamName(pair: string, interval: string): string {
+  return `${pair.toLowerCase()}@kline_${interval}`;
+}
+
+/** The `k` object of a kline stream frame (only the fields used here). */
+export interface BinanceKlineFrame {
+  /** Bar open time, ms. */
+  t: number;
+  s: string;
+  i: string;
+  o: string;
+  h: string;
+  l: string;
+  c: string;
+  v: string;
+}
+
+/** A kline frame as an OpenCharts candle event; null for an unknown pair or bad numbers. */
+export function klineFrameToEvent(k: BinanceKlineFrame): MarketEvent | null {
+  const symbol = fromBinancePair(k.s);
+  if (!symbol) return null;
+  const event: MarketEvent = {
+    type: "candle",
+    symbol,
+    timeframe: k.i,
+    open: Number(k.o),
+    high: Number(k.h),
+    low: Number(k.l),
+    close: Number(k.c),
+    volume: Number(k.v),
+    timestamp: Math.floor(Number(k.t) / 1000),
+  };
+  const nums = [event.open, event.high, event.low, event.close, event.volume, event.timestamp];
+  return nums.every(Number.isFinite) ? event : null;
 }
 
 /** Combined book-ticker stream for the symbols that trade on `market`. */
@@ -365,10 +408,46 @@ function createMarketFeed(
   const handlers = new Set<(event: MarketEvent) => void>();
   const stateListeners = new Set<(state: ConnectionState) => void>();
   let socket: WebSocket | null = null;
+  let socketOpen = false;
   let state: ConnectionState = "disconnected";
   let reconnectAttempt = 0;
   let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   let closedByUs = false;
+
+  /**
+   * Kline streams for the charted (pair, interval)s, oldest first. Book
+   * tickers move the price, but only a kline carries the forming bar's traded
+   * volume and true high/low. Capped so hopping between timeframes does not
+   * pile up subscriptions; the oldest is dropped first.
+   */
+  const klineStreams: string[] = [];
+  let requestId = 0;
+
+  const send = (method: "SUBSCRIBE" | "UNSUBSCRIBE", params: string[]) => {
+    if (!socket || !socketOpen || params.length === 0) return;
+    try {
+      socket.send(JSON.stringify({ method, params, id: ++requestId }));
+    } catch {
+      // The socket is closing; onopen re-subscribes after the reconnect.
+    }
+  };
+
+  const trackKline = (request: CandleRequest) => {
+    // Scroll-back pages (toMs set) are history, not the bar that is forming.
+    if (request.toMs != null || !INTERVALS.has(request.timeframe)) return;
+    const pair = toBinancePair(request.symbol);
+    if (!pair || marketOf(request.symbol) !== market) return;
+    const stream = klineStreamName(pair, request.timeframe);
+    const at = klineStreams.indexOf(stream);
+    if (at !== -1) {
+      klineStreams.splice(at, 1);
+      klineStreams.push(stream);
+      return;
+    }
+    klineStreams.push(stream);
+    send("SUBSCRIBE", [stream]);
+    if (klineStreams.length > MAX_KLINE_STREAMS) send("UNSUBSCRIBE", [klineStreams.shift()!]);
+  };
 
   const setState = (next: ConnectionState) => {
     if (state === next) return;
@@ -401,15 +480,23 @@ function createMarketFeed(
 
     socket.onopen = () => {
       reconnectAttempt = 0;
+      socketOpen = true;
       setState("connected");
+      // Also restores the charted klines after a reconnect.
+      send("SUBSCRIBE", [...klineStreams]);
     };
 
     socket.onmessage = (message: MessageEvent) => {
       try {
         const payload = JSON.parse(String(message.data)) as {
-          data?: { s?: string; b?: string; a?: string };
+          data?: { e?: string; s?: string; b?: string; a?: string; k?: BinanceKlineFrame };
         };
         const data = payload.data;
+        if (data?.e === "kline" && data.k) {
+          const event = klineFrameToEvent(data.k);
+          if (event) emit(event);
+          return;
+        }
         if (!data?.s || data.b == null || data.a == null) return;
         const symbol = fromBinancePair(data.s);
         if (!symbol) return;
@@ -427,6 +514,7 @@ function createMarketFeed(
 
     socket.onclose = () => {
       socket = null;
+      socketOpen = false;
       if (closedByUs) {
         setState("disconnected");
         return;
@@ -450,6 +538,7 @@ function createMarketFeed(
     getCandles: async (request: CandleRequest): Promise<Candle[]> => {
       const url = buildKlineUrl(request);
       if (!url) return [];
+      trackKline(request);
       const response = await doFetch(url);
       if (!response.ok) {
         throw new Error(`Binance klines failed: ${response.status} ${response.statusText}`);
@@ -489,6 +578,7 @@ function createMarketFeed(
       reconnectTimer = null;
       socket?.close();
       socket = null;
+      socketOpen = false;
       setState("disconnected");
     },
 

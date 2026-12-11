@@ -42,6 +42,17 @@ describe("csp", () => {
     expect(originOf("not a url")).toBeUndefined();
   });
 
+  it("keeps WebSocket origins, port included, so a live feed's socket can be allowed", () => {
+    const extra = extraConnectFromEnv({
+      VITE_CSP_EXTRA_CONNECT: "https://api.binance.com wss://stream.binance.com:9443/stream wss://fstream.binance.com",
+    });
+    expect(extra).toEqual(["https://api.binance.com", "wss://stream.binance.com:9443", "wss://fstream.binance.com"]);
+    const connect = directive(buildCsp({ extraConnect: extra }), "connect-src");
+    expect(connect).toContain("wss://stream.binance.com:9443");
+    expect(connect).toContain("wss://fstream.binance.com");
+    expect(originOf("ftp://files.example.com")).toBeUndefined();
+  });
+
   it("public/_headers matches the generated default (no drift)", () => {
     const body = publicHeaders
       .split("\n")

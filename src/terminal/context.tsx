@@ -19,7 +19,7 @@ import {
 } from "../hooks/useChartPreferences.ts";
 import { useTradeSound } from "../hooks/useTradeSound.ts";
 import { safeStorage } from "../lib/safe-storage.ts";
-import type { IndicatorType } from "../lib/indicators.ts";
+import { INDICATOR_REGISTRY, type IndicatorType } from "../lib/indicators.ts";
 import type { CreateJournalEntryInput, UpdateJournalEntryInput } from "../services/api/journal.ts";
 import { api } from "../services/api.ts";
 import {
@@ -41,7 +41,7 @@ import { toast } from "../services/toast.ts";
 import {
   type DrawingTool,
   type MagnetMode,
-  TIMEFRAMES,
+  VISIBLE_TIMEFRAMES,
   type Timeframe,
 } from "../pages/trading/constants.ts";
 import { useReplayChartData } from "../pages/trading/useReplayChartData.ts";
@@ -61,10 +61,32 @@ import { getPipDigits } from "../pages/trading/utils.ts";
  * selections or visibility flags are kept here.
  */
 
-/** Stored timeframe for a symbol, or the 15m default. */
+/** Storage key of the timeframe shared by every symbol. */
+const TIMEFRAME_KEY = "timeframe";
+
+/** Only timeframes the toolbar offers, so a stored hidden one falls back to 15m. */
+function isTimeframe(value: string | null): value is Timeframe {
+  return value != null && VISIBLE_TIMEFRAMES.includes(value as Timeframe);
+}
+
+/**
+ * Stored timeframe, or the 15m default. Falls back to the legacy per-symbol
+ * key (`tf_<symbol>`) once, so users keep the timeframe they last had.
+ */
 function readStoredTimeframe(symbol: string): Timeframe {
-  const saved = safeStorage.getItem(`tf_${symbol}`);
-  return saved && TIMEFRAMES.includes(saved as Timeframe) ? (saved as Timeframe) : "15m";
+  const saved = safeStorage.getItem(TIMEFRAME_KEY);
+  if (isTimeframe(saved)) return saved;
+  const legacy = safeStorage.getItem(`tf_${symbol}`);
+  return isTimeframe(legacy) ? legacy : "15m";
+}
+
+const KNOWN_INDICATORS = new Set<string>(INDICATOR_REGISTRY.map((c) => c.type));
+
+/** Persisted indicator selection, dropping types that no longer exist. */
+function readStoredIndicators(): IndicatorType[] {
+  return getChartPreferencesFromStorage().activeIndicators.filter((t): t is IndicatorType =>
+    KNOWN_INDICATORS.has(t),
+  );
 }
 
 function getErrorMessage(err: unknown): string {
@@ -112,29 +134,29 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
     isReplaying,
   } = useTradingStore();
 
-  // ── Timeframe, held per symbol so switching reads the stored one in render
-  const [timeframeBySymbol, setTimeframeBySymbol] = useState<Partial<Record<string, Timeframe>>>(
-    {},
+  // ── Timeframe, shared by every symbol so switching keeps the one in view
+  const [timeframe, setTimeframeState] = useState<Timeframe>(() =>
+    readStoredTimeframe(selectedSymbol),
   );
-  const timeframe: Timeframe =
-    timeframeBySymbol[selectedSymbol] ?? readStoredTimeframe(selectedSymbol);
-  const setTimeframe = useCallback(
-    (tf: Timeframe) => {
-      setTimeframeBySymbol((prev) => ({ ...prev, [selectedSymbol]: tf }));
-      safeStorage.setItem(`tf_${selectedSymbol}`, tf);
-    },
-    [selectedSymbol],
-  );
+  const setTimeframe = useCallback((tf: Timeframe) => {
+    setTimeframeState(tf);
+    safeStorage.setItem(TIMEFRAME_KEY, tf);
+  }, []);
 
   // ── Chart configuration
   const chartPrefs = useChartPreferences();
-  const [activeIndicators, setActiveIndicators] = useState<IndicatorType[]>([]);
+  const [activeIndicators, setActiveIndicators] = useState<IndicatorType[]>(readStoredIndicators);
   const toggleIndicator = useCallback((type: IndicatorType) => {
-    setActiveIndicators((prev) =>
-      prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type],
-    );
+    setActiveIndicators((prev) => {
+      const next = prev.includes(type) ? prev.filter((t) => t !== type) : [...prev, type];
+      updateChartPreferences({ activeIndicators: next });
+      return next;
+    });
   }, []);
-  const clearIndicators = useCallback(() => setActiveIndicators([]), []);
+  const clearIndicators = useCallback(() => {
+    setActiveIndicators([]);
+    updateChartPreferences({ activeIndicators: [] });
+  }, []);
 
   const [activePlugins, setActivePlugins] = useState<string[]>(
     () => getChartPreferencesFromStorage().activePlugins,
