@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@v4
 
       # pnpm only. The version comes from package.json "packageManager".
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v6
 
       # pnpm 11 needs Node >= 22.13.
       - uses: actions/setup-node@v4
