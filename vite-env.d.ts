@@ -2,8 +2,8 @@
 
 interface ImportMetaEnv {
   readonly VITE_ADAPTER?: string;
-  /** "true" hides the positions/orders/journal panel under the chart. */
-  readonly VITE_HIDE_BOTTOM_PANEL?: string;
+  /** "true" shows the positions/orders/journal panel under the chart (hidden by default). */
+  readonly VITE_SHOW_BOTTOM_PANEL?: string;
   readonly VITE_HL_NETWORK?: "mainnet" | "testnet";
   /** Our builder wallet; every order carries it. */
   readonly VITE_HL_BUILDER_ADDRESS?: string;

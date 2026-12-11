@@ -17,8 +17,11 @@ export const VISIBLE_TIMEFRAMES: readonly Timeframe[] = ["15m", "1h", "4h", "1d"
  */
 export const REPLAY_ENABLED = true;
 
-/** Set VITE_HIDE_BOTTOM_PANEL=true to drop the positions/orders/journal strip. */
-export const BOTTOM_PANEL_ENABLED = import.meta.env.VITE_HIDE_BOTTOM_PANEL !== "true";
+/**
+ * The positions/orders/journal strip under the chart is hidden by default.
+ * Set VITE_SHOW_BOTTOM_PANEL=true to show it.
+ */
+export const BOTTOM_PANEL_ENABLED = import.meta.env.VITE_SHOW_BOTTOM_PANEL === "true";
 
 export const CHART_COLORS = {
   dark: {

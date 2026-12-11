@@ -9,8 +9,10 @@ describe("chart preferences: active indicators", () => {
     window.localStorage.clear();
   });
 
-  it("defaults to no indicators", () => {
-    expect(getChartPreferencesFromStorage().activeIndicators).toEqual([]);
+  it("defaults to EMA 10, EMA 55, Squeeze Momentum, DMI + ADX and the volume profile", () => {
+    const prefs = getChartPreferencesFromStorage();
+    expect(prefs.activeIndicators).toEqual(["EMA", "EMA2", "SQZMOM", "DMI"]);
+    expect(prefs.activePlugins).toEqual(["volume-profile"]);
   });
 
   it("round-trips the selection through storage", () => {
