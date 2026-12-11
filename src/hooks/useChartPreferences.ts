@@ -68,8 +68,10 @@ const DEFAULT_CHART_PREFS: ChartPreferences = {
   drawingMagnet: false,
   magnetMode: "none",
   stayInDrawingMode: false,
-  activePlugins: [],
-  activeIndicators: [],
+  // First-visit chart: Volume Profile (Visible Range), EMA 10, EMA 55,
+  // Squeeze Momentum and DMI + ADX.
+  activePlugins: ["volume-profile"],
+  activeIndicators: ["EMA", "EMA2", "SQZMOM", "DMI"],
   candleUpColor: "",
   candleDownColor: "",
   colorBackground: "",
