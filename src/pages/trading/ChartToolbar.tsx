@@ -497,32 +497,51 @@ function TimeframeDropdown({
   onTimeframeChange: (tf: Timeframe) => void;
   disabled: boolean;
 }) {
-  const [open, setOpen] = useState(false);
+  // Menu position in viewport px while open, null when closed. The menu is
+  // position: fixed because on mobile the toolbar scrolls horizontally
+  // (overflow-x-auto), which would clip an absolutely positioned menu.
+  const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null);
+  const open = menuPos !== null;
   const containerRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
+    const close = () => setMenuPos(null);
+    const onPointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) close();
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setOpen(false);
+      if (e.key === "Escape") close();
     };
-    document.addEventListener("mousedown", onMouseDown);
+    // A fixed menu would drift from its button, so close on scroll or resize.
+    document.addEventListener("pointerdown", onPointerDown);
     document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", close);
+    window.addEventListener("scroll", close, true);
     return () => {
-      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("pointerdown", onPointerDown);
       document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", close);
+      window.removeEventListener("scroll", close, true);
     };
   }, [open]);
+
+  const toggle = () => {
+    if (open) {
+      setMenuPos(null);
+      return;
+    }
+    const r = buttonRef.current?.getBoundingClientRect();
+    if (r) setMenuPos({ top: r.bottom + 4, left: r.left });
+  };
 
   return (
     <div ref={containerRef} className="relative ml-1 shrink-0">
       <button
+        ref={buttonRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={toggle}
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
@@ -538,10 +557,11 @@ function TimeframeDropdown({
         <ChevronDown className="h-3 w-3 opacity-60" />
       </button>
 
-      {open && (
+      {menuPos && (
         <div
           role="menu"
-          className="absolute top-full left-0 z-50 mt-1 bg-card border border-border rounded-lg shadow-xl py-1 min-w-[72px]"
+          style={{ top: menuPos.top, left: menuPos.left }}
+          className="fixed z-50 w-max min-w-[72px] bg-card border border-border rounded-lg shadow-xl py-1"
         >
           {VISIBLE_TIMEFRAMES.map((tf) => {
             const isOn = tf === timeframe;
@@ -553,10 +573,12 @@ function TimeframeDropdown({
                 aria-checked={isOn}
                 onClick={() => {
                   onTimeframeChange(tf);
-                  setOpen(false);
+                  setMenuPos(null);
                 }}
                 className={cn(
-                  "w-full px-3 py-1.5 text-xs font-medium text-left hover:bg-secondary",
+                  // block: inline-block items would sit side by side when the
+                  // fixed menu sizes itself to max-content, making it too wide.
+                  "block w-full px-3 py-1.5 text-xs font-medium text-left hover:bg-secondary",
                   isOn ? "text-primary" : "text-muted-foreground hover:text-foreground",
                 )}
               >
