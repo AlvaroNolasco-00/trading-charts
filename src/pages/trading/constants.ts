@@ -30,6 +30,12 @@ export const TEMPLATES_ENABLED = import.meta.env.VITE_ENABLE_TEMPLATES === "true
 export const BOTTOM_PANEL_ENABLED = import.meta.env.VITE_SHOW_BOTTOM_PANEL === "true";
 
 /**
+ * The balance / equity / margin / P&L strip above the toolbar on small
+ * screens is hidden by default. Set VITE_SHOW_MOBILE_ACCOUNT_BAR=true to show it.
+ */
+export const MOBILE_ACCOUNT_BAR_ENABLED = import.meta.env.VITE_SHOW_MOBILE_ACCOUNT_BAR === "true";
+
+/**
  * The right panel (order ticket, DOM, watchlist...) starts closed; the toolbar
  * icons open it. Set VITE_OPEN_RIGHT_PANEL=true to start with it open.
  */

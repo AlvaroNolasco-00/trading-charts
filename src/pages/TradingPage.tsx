@@ -13,6 +13,7 @@ import { ChartPanel } from "./trading/ChartPanel.tsx";
 import { ChartToolbar } from "./trading/ChartToolbar.tsx";
 import {
   BOTTOM_PANEL_ENABLED,
+  MOBILE_ACCOUNT_BAR_ENABLED,
   REPLAY_ENABLED,
   RIGHT_PANEL_OPEN_BY_DEFAULT,
 } from "./trading/constants.ts";
@@ -175,15 +176,17 @@ export function TradingPage() {
   return (
 
     <div className="flex flex-col h-full overflow-hidden">
-      {/* ── Mobile Account Bar (small screens only) ────── */}
-      <div className="md:hidden">
-        <MobileAccountBar
-          balance={account?.balance ?? 0}
-          equity={account?.equity ?? account?.balance ?? 0}
-          margin={account?.margin ?? 0}
-          pnl={positionPnl}
-        />
-      </div>
+      {/* ── Mobile Account Bar (small screens only, opt-in) ── */}
+      {MOBILE_ACCOUNT_BAR_ENABLED && (
+        <div className="md:hidden">
+          <MobileAccountBar
+            balance={account?.balance ?? 0}
+            equity={account?.equity ?? account?.balance ?? 0}
+            margin={account?.margin ?? 0}
+            pnl={positionPnl}
+          />
+        </div>
+      )}
 
       {/* ── Top Toolbar ──────────────────────────────────── */}
       <ChartToolbar
