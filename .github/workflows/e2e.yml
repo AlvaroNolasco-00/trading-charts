@@ -35,25 +35,12 @@ jobs:
       # Typecheck, unit tests and build run in ci.yml on the same PR; this job
       # only runs the browser suite (Playwright serves the app with vite dev, not dist/).
 
-      # The browser binary is large; cache it keyed on the resolved Playwright version.
-      - name: Resolve Playwright version
-        id: pw
-        run: echo "version=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
-
-      - name: Cache Playwright browsers
-        id: pw-cache
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
-
+      # No browser cache on purpose: measured on this runner, a cache hit still
+      # needs `install-deps` (apt) and was slower than a fresh download
+      # (restore 3s + deps 27s vs install 19s + save 4s), and each entry took
+      # ~293 MB of the repo's 10 GB cache quota.
       - name: Install Chromium
-        if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm exec playwright install --with-deps chromium
-
-      - name: Install Chromium system dependencies
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm exec playwright install-deps chromium
 
       # Every network call is intercepted by a fake Hyperliquid; nothing leaves the runner.
       - name: Browser e2e
