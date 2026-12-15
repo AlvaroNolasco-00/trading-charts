@@ -39,10 +39,6 @@ import {
   playAlertBeep,
 } from "../../lib/chart-plugins/drawing-tools/line-alerts.ts";
 import { DrawingToolsManager } from "../../lib/chart-plugins/drawing-tools/manager.ts";
-import {
-  CandleCountdownPrimitive,
-  type CandleCountdownState,
-} from "../../lib/chart-plugins/candle-countdown.ts";
 import type { IndicatorType } from "../../lib/indicators.ts";
 import { cn } from "../../lib/utils.ts";
 import { api } from "../../services/api.ts";
@@ -486,11 +482,26 @@ function upsertPriceLine(
   ref.current = series.createPriceLine(opts);
 }
 
-function applyBidAskLines(
-  tick: TickData | undefined,
-  prefs: { showBidLine: boolean; showAskLine: boolean },
-  ctx: RtCtx,
-): void {
+interface LiveLinePrefs {
+  showBidLine: boolean;
+  showAskLine: boolean;
+  /** Candle close countdown, or "" when it is off. */
+  countdown: string;
+}
+
+// The candle countdown rides as the title (left of the axis label, over the
+// chart) of the lowest live-price line: Bid when shown (always below Ask),
+// else Ask, else the Mid line that stands in for both.
+function liveLineTitles(prefs: LiveLinePrefs): { bid: string; ask: string; mid: string } {
+  const withCountdown = (name: string) => (prefs.countdown ? `${name} ${prefs.countdown}` : name);
+  return {
+    bid: prefs.showBidLine ? withCountdown("Bid") : "Bid",
+    ask: !prefs.showBidLine && prefs.showAskLine ? withCountdown("Ask") : "Ask",
+    mid: prefs.countdown,
+  };
+}
+
+function applyBidAskLines(tick: TickData | undefined, prefs: LiveLinePrefs, ctx: RtCtx): void {
   const series = ctx.series;
   if (!tick) {
     removePriceLineSafe(ctx.bidLine, series);
@@ -498,13 +509,14 @@ function applyBidAskLines(
     removePriceLineSafe(ctx.midLine, series);
     return;
   }
+  const titles = liveLineTitles(prefs);
   upsertPriceLine(ctx.bidLine, series, prefs.showBidLine, {
     price: tick.bid,
     color: ctx.colors.bidLine,
     lineWidth: 2,
     lineStyle: LineStyle.Dashed,
     axisLabelVisible: true,
-    title: "Bid",
+    title: titles.bid,
     axisLabelColor: ctx.colors.bidLabelBg,
     axisLabelTextColor: "#ffffff",
   });
@@ -514,7 +526,7 @@ function applyBidAskLines(
     lineWidth: 2,
     lineStyle: LineStyle.Dashed,
     axisLabelVisible: true,
-    title: "Ask",
+    title: titles.ask,
     axisLabelColor: ctx.colors.askLabelBg,
     axisLabelTextColor: "#ffffff",
   });
@@ -525,27 +537,13 @@ function applyBidAskLines(
     lineWidth: 1,
     lineStyle: LineStyle.Dashed,
     axisLabelVisible: true,
-    title: "",
+    title: titles.mid,
     axisLabelColor: MID_LABEL_BG,
     axisLabelTextColor: "#ffffff",
   });
 }
 
 const MID_LABEL_BG = "#3b5ab5";
-
-// The candle countdown sits under the lowest live-price label on the axis:
-// Bid when shown (always below Ask), else Ask, else the Mid line that stands
-// in for both. Same rules as applyBidAskLines; no tick means no label to sit under.
-function countdownAnchor(
-  tick: TickData | undefined,
-  prefs: { showBidLine: boolean; showAskLine: boolean },
-  colors: ChartColors,
-): Pick<CandleCountdownState, "anchorPrice" | "color"> {
-  if (!tick) return { anchorPrice: null, color: "transparent" };
-  if (prefs.showBidLine) return { anchorPrice: tick.bid, color: colors.bidLabelBg };
-  if (prefs.showAskLine) return { anchorPrice: tick.ask, color: colors.askLabelBg };
-  return { anchorPrice: (tick.bid + tick.ask) / 2, color: MID_LABEL_BG };
-}
 
 
 // ── Server-data (setData) helpers ────────────────────────────────────────────
@@ -871,7 +869,7 @@ function OhlcvLegendRow({ legend, pipDigits }: { legend: OhlcvLegend; pipDigits:
 }
 
 // Symbol / timeframe / OHLCV header in the chart's top-left corner. The candle
-// countdown lives on the price axis (CandleCountdownPrimitive), not here.
+// countdown is the title of the live-price line (see liveLineTitles), not here.
 // Extracted so the visibility branching doesn't inflate ChartPanel's CC.
 function ChartLegendHeader({
   selectedSymbol,
@@ -1080,9 +1078,10 @@ export function ChartPanel({
 
   // OHLCV legend state
   const [legend, setLegend] = useState<OhlcvLegend | null>(null);
-  // Candle close countdown, drawn on the price axis. Updated imperatively
-  // (setState on the primitive) so the 1s tick never re-renders ChartPanel.
-  const countdownRef = useRef<CandleCountdownPrimitive | null>(null);
+  // Candle close countdown text, shown as the live-price line's title. A ref,
+  // updated by a 1s timer that patches the line in place, so the timer never
+  // re-renders ChartPanel.
+  const countdownTextRef = useRef("");
   // True once the legend has been restored to the latest bar after the crosshair
   // left the series — prevents re-setting (and re-rendering) on every off-series
   // mouse move while the cursor sits outside the plotted data.
@@ -1888,61 +1887,45 @@ export function ChartPanel({
     if (!series) return;
     applyBidAskLines(
       tick,
-      { showBidLine: chartPrefs.showBidLine, showAskLine: chartPrefs.showAskLine },
+      {
+        showBidLine: chartPrefs.showBidLine,
+        showAskLine: chartPrefs.showAskLine,
+        countdown: countdownTextRef.current,
+      },
       makeRtCtx(series),
     );
   }, [tick, chartPrefs.showBidLine, chartPrefs.showAskLine, makeRtCtx]);
 
-  // ── Candle close countdown (price axis, under the live price) ──
-  // One primitive per chart instance; chartEpoch bumps when the chart is recreated.
-  useEffect(() => {
-    const series = candleSeriesRef.current;
-    if (!series) return;
-    const countdown = new CandleCountdownPrimitive();
-    series.attachPrimitive(countdown);
-    countdownRef.current = countdown;
-    return () => {
-      countdownRef.current = null;
-      try {
-        series.detachPrimitive(countdown);
-      } catch {
-        /* chart already removed */
-      }
-    };
-  }, [chartEpoch]);
-
-  useEffect(() => {
-    countdownRef.current?.setState(
-      countdownAnchor(
-        tick,
-        { showBidLine: chartPrefs.showBidLine, showAskLine: chartPrefs.showAskLine },
-        colors,
-      ),
-    );
-  }, [tick, chartPrefs.showBidLine, chartPrefs.showAskLine, colors, chartEpoch]);
-
+  // ── Candle close countdown (title of the live-price line) ──
   // Replay shows a historical slice, so a wall-clock countdown would be wrong.
   useEffect(() => {
-    const countdown = countdownRef.current;
-    if (!countdown) return;
     const intervalMs = TF_INTERVAL_MS[timeframe];
-    if (!intervalMs || !chartPrefs.showCountdown || isReplaying) {
-      countdown.setState({ text: "" });
-      return;
-    }
+    const enabled = Boolean(intervalMs) && chartPrefs.showCountdown && !isReplaying;
+    const prefs = { showBidLine: chartPrefs.showBidLine, showAskLine: chartPrefs.showAskLine };
     const update = () => {
       const last = lastCandleRef.current;
-      const remaining = secondsToCandleClose(
-        Date.now(),
-        intervalMs,
-        last ? (last.time as number) : null,
-      );
-      countdown.setState({ text: formatCountdown(remaining) });
+      countdownTextRef.current = enabled
+        ? formatCountdown(
+            secondsToCandleClose(Date.now(), intervalMs, last ? (last.time as number) : null),
+          )
+        : "";
+      const titles = liveLineTitles({ ...prefs, countdown: countdownTextRef.current });
+      bidLineRef.current?.applyOptions({ title: titles.bid });
+      askLineRef.current?.applyOptions({ title: titles.ask });
+      midLineRef.current?.applyOptions({ title: titles.mid });
     };
     update();
+    if (!enabled) return;
     const id = setInterval(update, 1000);
     return () => clearInterval(id);
-  }, [timeframe, chartPrefs.showCountdown, isReplaying, chartEpoch]);
+  }, [
+    timeframe,
+    chartPrefs.showCountdown,
+    chartPrefs.showBidLine,
+    chartPrefs.showAskLine,
+    isReplaying,
+    chartEpoch,
+  ]);
 
   // ── Position/order overlays ────────────────────────────────
   useEffect(() => {
