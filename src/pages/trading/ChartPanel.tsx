@@ -15,7 +15,7 @@ import {
   type SeriesMarker,
   type Time,
 } from "lightweight-charts";
-import { Clock, ListTree } from "lucide-react";
+import { ListTree } from "lucide-react";
 import {
   type Dispatch,
   type MouseEvent as ReactMouseEvent,
@@ -39,6 +39,10 @@ import {
   playAlertBeep,
 } from "../../lib/chart-plugins/drawing-tools/line-alerts.ts";
 import { DrawingToolsManager } from "../../lib/chart-plugins/drawing-tools/manager.ts";
+import {
+  CandleCountdownPrimitive,
+  type CandleCountdownState,
+} from "../../lib/chart-plugins/candle-countdown.ts";
 import type { IndicatorType } from "../../lib/indicators.ts";
 import { cn } from "../../lib/utils.ts";
 import { api } from "../../services/api.ts";
@@ -74,6 +78,7 @@ import {
   formatCountdown,
   getCandleBucketTime,
   getMinMove,
+  secondsToCandleClose,
   toUnixMs,
   toUnixSeconds,
 } from "./utils.ts";
@@ -521,9 +526,25 @@ function applyBidAskLines(
     lineStyle: LineStyle.Dashed,
     axisLabelVisible: true,
     title: "",
-    axisLabelColor: "#3b5ab5",
+    axisLabelColor: MID_LABEL_BG,
     axisLabelTextColor: "#ffffff",
   });
+}
+
+const MID_LABEL_BG = "#3b5ab5";
+
+// The candle countdown sits under the lowest live-price label on the axis:
+// Bid when shown (always below Ask), else Ask, else the Mid line that stands
+// in for both. Same rules as applyBidAskLines; no tick means no label to sit under.
+function countdownAnchor(
+  tick: TickData | undefined,
+  prefs: { showBidLine: boolean; showAskLine: boolean },
+  colors: ChartColors,
+): Pick<CandleCountdownState, "anchorPrice" | "color"> {
+  if (!tick) return { anchorPrice: null, color: "transparent" };
+  if (prefs.showBidLine) return { anchorPrice: tick.bid, color: colors.bidLabelBg };
+  if (prefs.showAskLine) return { anchorPrice: tick.ask, color: colors.askLabelBg };
+  return { anchorPrice: (tick.bid + tick.ask) / 2, color: MID_LABEL_BG };
 }
 
 
@@ -849,24 +870,21 @@ function OhlcvLegendRow({ legend, pipDigits }: { legend: OhlcvLegend; pipDigits:
   );
 }
 
-// Symbol / timeframe / OHLCV / countdown header in the chart's top-left corner.
+// Symbol / timeframe / OHLCV header in the chart's top-left corner. The candle
+// countdown lives on the price axis (CandleCountdownPrimitive), not here.
 // Extracted so the visibility branching doesn't inflate ChartPanel's CC.
 function ChartLegendHeader({
   selectedSymbol,
   timeframe,
   legend,
-  countdown,
   pipDigits,
   showOhlcLegend,
-  showCountdown,
 }: {
   selectedSymbol: string;
   timeframe: Timeframe;
   legend: OhlcvLegend | null;
-  countdown: string;
   pipDigits: number;
   showOhlcLegend: boolean;
-  showCountdown: boolean;
 }) {
   return (
     <div className="absolute top-2 left-3 z-10 pointer-events-none select-none">
@@ -876,12 +894,6 @@ function ChartLegendHeader({
         </span>
         <span className="text-muted-foreground font-medium">{timeframe}</span>
         {legend && showOhlcLegend && <OhlcvLegendRow legend={legend} pipDigits={pipDigits} />}
-        {countdown && showCountdown && (
-          <span className="text-muted-foreground/60 flex items-center gap-0.5">
-            <Clock className="h-2.5 w-2.5 opacity-50" />
-            {countdown}
-          </span>
-        )}
       </div>
     </div>
   );
@@ -1068,12 +1080,9 @@ export function ChartPanel({
 
   // OHLCV legend state
   const [legend, setLegend] = useState<OhlcvLegend | null>(null);
-  // Candle countdown state. `countdownText` blanks it for timeframes that have
-  // no meaningful countdown (1d, 1w) instead of the timer effect clearing state.
-  const [countdown, setCountdown] = useState("");
-  const countdownIntervalMs = TF_INTERVAL_MS[timeframe];
-  const countdownText =
-    countdownIntervalMs && countdownIntervalMs < 86_400_000 ? countdown : "";
+  // Candle close countdown, drawn on the price axis. Updated imperatively
+  // (setState on the primitive) so the 1s tick never re-renders ChartPanel.
+  const countdownRef = useRef<CandleCountdownPrimitive | null>(null);
   // True once the legend has been restored to the latest bar after the crosshair
   // left the series — prevents re-setting (and re-rendering) on every off-series
   // mouse move while the cursor sits outside the plotted data.
@@ -1394,24 +1403,6 @@ export function ChartPanel({
       series.setMarkers([]);
     };
   }, [replayTradeEvents, timeframe]);
-
-  // ── Candle close countdown timer ───────────────────────────
-  // Daily and weekly bars get no countdown; that is decided when rendering the
-  // legend (see `countdownText`) so the effect never has to blank the state.
-  useEffect(() => {
-    const intervalMs = TF_INTERVAL_MS[timeframe];
-    if (!intervalMs || intervalMs >= 86_400_000) return;
-    const tick = () => {
-      const now = Date.now();
-      const currentBucketStart = Math.floor(now / intervalMs) * intervalMs;
-      const nextBucketStart = currentBucketStart + intervalMs;
-      const remainingSec = Math.max(0, (nextBucketStart - now) / 1000);
-      setCountdown(formatCountdown(remainingSec));
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [timeframe]);
 
   // ── Create / destroy the chart instance ────────────────────
   useEffect(() => {
@@ -1902,6 +1893,57 @@ export function ChartPanel({
     );
   }, [tick, chartPrefs.showBidLine, chartPrefs.showAskLine, makeRtCtx]);
 
+  // ── Candle close countdown (price axis, under the live price) ──
+  // One primitive per chart instance; chartEpoch bumps when the chart is recreated.
+  useEffect(() => {
+    const series = candleSeriesRef.current;
+    if (!series) return;
+    const countdown = new CandleCountdownPrimitive();
+    series.attachPrimitive(countdown);
+    countdownRef.current = countdown;
+    return () => {
+      countdownRef.current = null;
+      try {
+        series.detachPrimitive(countdown);
+      } catch {
+        /* chart already removed */
+      }
+    };
+  }, [chartEpoch]);
+
+  useEffect(() => {
+    countdownRef.current?.setState(
+      countdownAnchor(
+        tick,
+        { showBidLine: chartPrefs.showBidLine, showAskLine: chartPrefs.showAskLine },
+        colors,
+      ),
+    );
+  }, [tick, chartPrefs.showBidLine, chartPrefs.showAskLine, colors, chartEpoch]);
+
+  // Replay shows a historical slice, so a wall-clock countdown would be wrong.
+  useEffect(() => {
+    const countdown = countdownRef.current;
+    if (!countdown) return;
+    const intervalMs = TF_INTERVAL_MS[timeframe];
+    if (!intervalMs || !chartPrefs.showCountdown || isReplaying) {
+      countdown.setState({ text: "" });
+      return;
+    }
+    const update = () => {
+      const last = lastCandleRef.current;
+      const remaining = secondsToCandleClose(
+        Date.now(),
+        intervalMs,
+        last ? (last.time as number) : null,
+      );
+      countdown.setState({ text: formatCountdown(remaining) });
+    };
+    update();
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [timeframe, chartPrefs.showCountdown, isReplaying, chartEpoch]);
+
   // ── Position/order overlays ────────────────────────────────
   useEffect(() => {
     const series = candleSeriesRef.current;
@@ -1940,10 +1982,8 @@ export function ChartPanel({
         selectedSymbol={selectedSymbol}
         timeframe={timeframe}
         legend={legend}
-        countdown={countdownText}
         pipDigits={pipDigits}
         showOhlcLegend={chartPrefs.showOhlcLegend}
-        showCountdown={chartPrefs.showCountdown}
       />
 
       {/* Drag-to-edit tooltip */}
