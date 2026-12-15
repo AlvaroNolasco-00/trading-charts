@@ -1,5 +1,6 @@
 import {
   ArrowDownRight,
+  ArrowBigRight,
   ArrowRight,
   ArrowUpRight,
   Circle,
@@ -72,6 +73,7 @@ const GROUPS: ToolGroup[] = [
       { tool: "ellipse", icon: Circle, label: "Ellipse" },
       { tool: "triangle", icon: Triangle, label: "Triangle" },
       { tool: "arrow", icon: ArrowRight, label: "Arrow" },
+      { tool: "arrowmarker", icon: ArrowBigRight, label: "Arrow Marker" },
     ],
   },
   {

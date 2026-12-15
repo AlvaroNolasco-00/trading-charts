@@ -1,4 +1,11 @@
-import { dist, distToSegment, type Pt, pointInBox } from "./geometry";
+import {
+  arrowMarkerPolygon,
+  dist,
+  distToSegment,
+  type Pt,
+  pointInBox,
+  pointInPolygon,
+} from "./geometry";
 import type { Hit, HitCursor, PriceKey, ResolvedEntry, TimeKey } from "./types";
 
 const HANDLE_TOLERANCE = 8;
@@ -37,6 +44,8 @@ function hitEntry(e: ResolvedEntry, p: Pt, tol: Tol): Hit | null {
       return hitPosition(e, p, tol);
     case "arrow":
       return hitTrendline(e, p, tol);
+    case "arrowmarker":
+      return hitArrowMarker(e, p, tol);
     case "fibextension":
       return hitFibonacci(e, p, tol);
     case "vertical":
@@ -155,6 +164,15 @@ function hitTrendline(e: ResolvedEntry, p: Pt, tol: Tol): Hit | null {
   if (!seg) return null;
   const near = distToSegment(p, { x: seg.x1, y: seg.y1 }, { x: seg.x2, y: seg.y2 }) <= tol.line;
   return near ? bodyHit(e) : null;
+}
+
+// Filled arrow: anywhere inside the outline grabs the body; ends grab anchors.
+function hitArrowMarker(e: ResolvedEntry, p: Pt, tol: Tol): Hit | null {
+  const anchor = anchorHit(e, p, tol);
+  if (anchor) return anchor;
+  if (e.x1 === null || e.y1 === null || e.x2 === null || e.y2 === null) return null;
+  const poly = arrowMarkerPolygon({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 });
+  return pointInPolygon(p, poly) ? bodyHit(e) : null;
 }
 
 // A horizontal line only has a price — dragging it anywhere moves the price.

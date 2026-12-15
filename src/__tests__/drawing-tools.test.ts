@@ -127,3 +127,34 @@ describe("rectangle resize handles", () => {
     expect(hitAt(rectangle(), 500, 500)).toBeNull();
   });
 });
+
+describe("arrow marker", () => {
+  // Horizontal arrow, tail at x=100, tip at x=300 (length 200): head is the
+  // last 60px, 30px half-width; the shaft is 10px half-width at the neck.
+  function arrowMarker(): ResolvedEntry {
+    const d: DrawingLine = {
+      id: "arrow-1",
+      type: "arrowmarker",
+      price: 100,
+      price2: 100,
+      time: 1_700_000_000,
+      time2: 1_700_003_600,
+      color: "#4caf50",
+    };
+    return { d, x1: 100, y1: 150, x2: 300, y2: 150, state: "selected" };
+  }
+
+  it("grabs the body anywhere inside the filled outline", () => {
+    expect(hitAt(arrowMarker(), 200, 150)?.region.kind).toBe("body");
+    expect(hitAt(arrowMarker(), 250, 170)?.region.kind).toBe("body"); // head wing, ±25px at x=250
+  });
+
+  it("misses outside the outline, beside the narrow shaft", () => {
+    expect(hitAt(arrowMarker(), 180, 175)).toBeNull();
+  });
+
+  it("grabs the tail and tip as anchors", () => {
+    expect(hitAt(arrowMarker(), 100, 150)?.region).toMatchObject({ kind: "point", priceKey: "price" });
+    expect(hitAt(arrowMarker(), 300, 150)?.region).toMatchObject({ kind: "point", priceKey: "price2" });
+  });
+});
