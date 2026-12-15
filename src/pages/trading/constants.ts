@@ -13,9 +13,15 @@ export const VISIBLE_TIMEFRAMES: readonly Timeframe[] = ["15m", "1h", "4h", "1d"
  * Master switch for session replay (HUD + scrubber). Backed by the demo replay
  * provider in services/demo/replay.ts: the buffer is the bundled 1m history for
  * the charted symbol and the transport state is broadcast on the same channel
- * the real backend used.
+ * the real backend used. Hidden by default; set VITE_ENABLE_REPLAY=true to show it.
  */
-export const REPLAY_ENABLED = true;
+export const REPLAY_ENABLED = import.meta.env.VITE_ENABLE_REPLAY === "true";
+
+/**
+ * Chart layout templates menu (save/load/autosave). Hidden by default;
+ * set VITE_ENABLE_TEMPLATES=true to show it.
+ */
+export const TEMPLATES_ENABLED = import.meta.env.VITE_ENABLE_TEMPLATES === "true";
 
 /**
  * The positions/orders/journal strip under the chart is hidden by default.
