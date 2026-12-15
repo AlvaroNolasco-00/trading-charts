@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   e2e:
-    name: Typecheck, test, build, browser e2e
+    name: Browser e2e
     runs-on: ubuntu-latest
     timeout-minutes: 25
 
@@ -32,14 +32,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Typecheck
-        run: pnpm run typecheck
-
-      - name: Unit tests
-        run: pnpm run test
-
-      - name: Build
-        run: pnpm run build
+      # Typecheck, unit tests and build run in ci.yml on the same PR; this job
+      # only runs the browser suite (Playwright serves the app with vite dev, not dist/).
 
       # The browser binary is large; cache it keyed on the resolved Playwright version.
       - name: Resolve Playwright version
