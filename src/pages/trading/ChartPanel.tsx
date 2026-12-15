@@ -15,7 +15,7 @@ import {
   type SeriesMarker,
   type Time,
 } from "lightweight-charts";
-import { Clock, ListTree } from "lucide-react";
+import { ListTree } from "lucide-react";
 import {
   type Dispatch,
   type MouseEvent as ReactMouseEvent,
@@ -74,6 +74,7 @@ import {
   formatCountdown,
   getCandleBucketTime,
   getMinMove,
+  secondsToCandleClose,
   toUnixMs,
   toUnixSeconds,
 } from "./utils.ts";
@@ -481,11 +482,26 @@ function upsertPriceLine(
   ref.current = series.createPriceLine(opts);
 }
 
-function applyBidAskLines(
-  tick: TickData | undefined,
-  prefs: { showBidLine: boolean; showAskLine: boolean },
-  ctx: RtCtx,
-): void {
+interface LiveLinePrefs {
+  showBidLine: boolean;
+  showAskLine: boolean;
+  /** Candle close countdown, or "" when it is off. */
+  countdown: string;
+}
+
+// The candle countdown rides as the title (left of the axis label, over the
+// chart) of the lowest live-price line: Bid when shown (always below Ask),
+// else Ask, else the Mid line that stands in for both.
+function liveLineTitles(prefs: LiveLinePrefs): { bid: string; ask: string; mid: string } {
+  const withCountdown = (name: string) => (prefs.countdown ? `${name} ${prefs.countdown}` : name);
+  return {
+    bid: prefs.showBidLine ? withCountdown("Bid") : "Bid",
+    ask: !prefs.showBidLine && prefs.showAskLine ? withCountdown("Ask") : "Ask",
+    mid: prefs.countdown,
+  };
+}
+
+function applyBidAskLines(tick: TickData | undefined, prefs: LiveLinePrefs, ctx: RtCtx): void {
   const series = ctx.series;
   if (!tick) {
     removePriceLineSafe(ctx.bidLine, series);
@@ -493,13 +509,14 @@ function applyBidAskLines(
     removePriceLineSafe(ctx.midLine, series);
     return;
   }
+  const titles = liveLineTitles(prefs);
   upsertPriceLine(ctx.bidLine, series, prefs.showBidLine, {
     price: tick.bid,
     color: ctx.colors.bidLine,
     lineWidth: 2,
     lineStyle: LineStyle.Dashed,
     axisLabelVisible: true,
-    title: "Bid",
+    title: titles.bid,
     axisLabelColor: ctx.colors.bidLabelBg,
     axisLabelTextColor: "#ffffff",
   });
@@ -509,7 +526,7 @@ function applyBidAskLines(
     lineWidth: 2,
     lineStyle: LineStyle.Dashed,
     axisLabelVisible: true,
-    title: "Ask",
+    title: titles.ask,
     axisLabelColor: ctx.colors.askLabelBg,
     axisLabelTextColor: "#ffffff",
   });
@@ -520,11 +537,13 @@ function applyBidAskLines(
     lineWidth: 1,
     lineStyle: LineStyle.Dashed,
     axisLabelVisible: true,
-    title: "",
-    axisLabelColor: "#3b5ab5",
+    title: titles.mid,
+    axisLabelColor: MID_LABEL_BG,
     axisLabelTextColor: "#ffffff",
   });
 }
+
+const MID_LABEL_BG = "#3b5ab5";
 
 
 // ── Server-data (setData) helpers ────────────────────────────────────────────
@@ -849,24 +868,21 @@ function OhlcvLegendRow({ legend, pipDigits }: { legend: OhlcvLegend; pipDigits:
   );
 }
 
-// Symbol / timeframe / OHLCV / countdown header in the chart's top-left corner.
+// Symbol / timeframe / OHLCV header in the chart's top-left corner. The candle
+// countdown is the title of the live-price line (see liveLineTitles), not here.
 // Extracted so the visibility branching doesn't inflate ChartPanel's CC.
 function ChartLegendHeader({
   selectedSymbol,
   timeframe,
   legend,
-  countdown,
   pipDigits,
   showOhlcLegend,
-  showCountdown,
 }: {
   selectedSymbol: string;
   timeframe: Timeframe;
   legend: OhlcvLegend | null;
-  countdown: string;
   pipDigits: number;
   showOhlcLegend: boolean;
-  showCountdown: boolean;
 }) {
   return (
     <div className="absolute top-2 left-3 z-10 pointer-events-none select-none">
@@ -876,12 +892,6 @@ function ChartLegendHeader({
         </span>
         <span className="text-muted-foreground font-medium">{timeframe}</span>
         {legend && showOhlcLegend && <OhlcvLegendRow legend={legend} pipDigits={pipDigits} />}
-        {countdown && showCountdown && (
-          <span className="text-muted-foreground/60 flex items-center gap-0.5">
-            <Clock className="h-2.5 w-2.5 opacity-50" />
-            {countdown}
-          </span>
-        )}
       </div>
     </div>
   );
@@ -1068,12 +1078,10 @@ export function ChartPanel({
 
   // OHLCV legend state
   const [legend, setLegend] = useState<OhlcvLegend | null>(null);
-  // Candle countdown state. `countdownText` blanks it for timeframes that have
-  // no meaningful countdown (1d, 1w) instead of the timer effect clearing state.
-  const [countdown, setCountdown] = useState("");
-  const countdownIntervalMs = TF_INTERVAL_MS[timeframe];
-  const countdownText =
-    countdownIntervalMs && countdownIntervalMs < 86_400_000 ? countdown : "";
+  // Candle close countdown text, shown as the live-price line's title. A ref,
+  // updated by a 1s timer that patches the line in place, so the timer never
+  // re-renders ChartPanel.
+  const countdownTextRef = useRef("");
   // True once the legend has been restored to the latest bar after the crosshair
   // left the series — prevents re-setting (and re-rendering) on every off-series
   // mouse move while the cursor sits outside the plotted data.
@@ -1394,24 +1402,6 @@ export function ChartPanel({
       series.setMarkers([]);
     };
   }, [replayTradeEvents, timeframe]);
-
-  // ── Candle close countdown timer ───────────────────────────
-  // Daily and weekly bars get no countdown; that is decided when rendering the
-  // legend (see `countdownText`) so the effect never has to blank the state.
-  useEffect(() => {
-    const intervalMs = TF_INTERVAL_MS[timeframe];
-    if (!intervalMs || intervalMs >= 86_400_000) return;
-    const tick = () => {
-      const now = Date.now();
-      const currentBucketStart = Math.floor(now / intervalMs) * intervalMs;
-      const nextBucketStart = currentBucketStart + intervalMs;
-      const remainingSec = Math.max(0, (nextBucketStart - now) / 1000);
-      setCountdown(formatCountdown(remainingSec));
-    };
-    tick();
-    const id = setInterval(tick, 1000);
-    return () => clearInterval(id);
-  }, [timeframe]);
 
   // ── Create / destroy the chart instance ────────────────────
   useEffect(() => {
@@ -1897,10 +1887,45 @@ export function ChartPanel({
     if (!series) return;
     applyBidAskLines(
       tick,
-      { showBidLine: chartPrefs.showBidLine, showAskLine: chartPrefs.showAskLine },
+      {
+        showBidLine: chartPrefs.showBidLine,
+        showAskLine: chartPrefs.showAskLine,
+        countdown: countdownTextRef.current,
+      },
       makeRtCtx(series),
     );
   }, [tick, chartPrefs.showBidLine, chartPrefs.showAskLine, makeRtCtx]);
+
+  // ── Candle close countdown (title of the live-price line) ──
+  // Replay shows a historical slice, so a wall-clock countdown would be wrong.
+  useEffect(() => {
+    const intervalMs = TF_INTERVAL_MS[timeframe];
+    const enabled = Boolean(intervalMs) && chartPrefs.showCountdown && !isReplaying;
+    const prefs = { showBidLine: chartPrefs.showBidLine, showAskLine: chartPrefs.showAskLine };
+    const update = () => {
+      const last = lastCandleRef.current;
+      countdownTextRef.current = enabled
+        ? formatCountdown(
+            secondsToCandleClose(Date.now(), intervalMs, last ? (last.time as number) : null),
+          )
+        : "";
+      const titles = liveLineTitles({ ...prefs, countdown: countdownTextRef.current });
+      bidLineRef.current?.applyOptions({ title: titles.bid });
+      askLineRef.current?.applyOptions({ title: titles.ask });
+      midLineRef.current?.applyOptions({ title: titles.mid });
+    };
+    update();
+    if (!enabled) return;
+    const id = setInterval(update, 1000);
+    return () => clearInterval(id);
+  }, [
+    timeframe,
+    chartPrefs.showCountdown,
+    chartPrefs.showBidLine,
+    chartPrefs.showAskLine,
+    isReplaying,
+    chartEpoch,
+  ]);
 
   // ── Position/order overlays ────────────────────────────────
   useEffect(() => {
@@ -1940,10 +1965,8 @@ export function ChartPanel({
         selectedSymbol={selectedSymbol}
         timeframe={timeframe}
         legend={legend}
-        countdown={countdownText}
         pipDigits={pipDigits}
         showOhlcLegend={chartPrefs.showOhlcLegend}
-        showCountdown={chartPrefs.showCountdown}
       />
 
       {/* Drag-to-edit tooltip */}

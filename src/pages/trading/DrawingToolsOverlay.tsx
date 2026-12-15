@@ -555,15 +555,20 @@ function LineStyleSection({
           className="h-6 w-10 cursor-pointer bg-transparent border-0 p-0"
         />
       </SettingsRow>
-      <SettingsRow label="Width">
-        <WidthButtons current={drawing.width ?? 2} onPick={(width) => patch({ width })} />
-      </SettingsRow>
-      <SettingsRow label="Style">
-        <LineStyleButtons
-          current={drawing.lineStyle ?? "solid"}
-          onPick={(lineStyle) => patch({ lineStyle })}
-        />
-      </SettingsRow>
+      {/* A filled arrow marker has no stroke, so width and dash do not apply. */}
+      {drawing.type !== "arrowmarker" && (
+        <>
+          <SettingsRow label="Width">
+            <WidthButtons current={drawing.width ?? 2} onPick={(width) => patch({ width })} />
+          </SettingsRow>
+          <SettingsRow label="Style">
+            <LineStyleButtons
+              current={drawing.lineStyle ?? "solid"}
+              onPick={(lineStyle) => patch({ lineStyle })}
+            />
+          </SettingsRow>
+        </>
+      )}
       {drawing.type === "trendline" && <ExtendToggles drawing={drawing} patch={patch} />}
       {(drawing.type === "trendline" || drawing.type === "arrow") && (
         <ArrowheadToggles drawing={drawing} patch={patch} />

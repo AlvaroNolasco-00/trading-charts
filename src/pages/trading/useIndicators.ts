@@ -151,25 +151,21 @@ export function useIndicators(
       if (!config) continue;
 
       switch (type) {
-        case "SMA": {
-          const data = sma(indCandles, periods[type] ?? config.defaultParams.period!);
-          const s = chart.addLineSeries({
-            color: config.color,
-            lineWidth: 1,
-            priceScaleId: "right",
-          });
-          s.setData(data.map((p) => ({ time: p.time as Time, value: p.value })));
-          indicatorSeriesRef.current.set("SMA", s);
-          break;
-        }
+        case "SMA":
         case "EMA":
         case "EMA2":
         case "EMA3": {
-          const data = ema(indCandles, periods[type] ?? config.defaultParams.period!);
+          const period = periods[type] ?? config.defaultParams.period!;
+          const data = type === "SMA" ? sma(indCandles, period) : ema(indCandles, period);
+          // No dotted price line across the pane. The axis label keeps the
+          // current value, and `title` puts the name ("EMA55") in a label just
+          // left of it, over the chart; both move together when labels collide.
           const s = chart.addLineSeries({
             color: config.color,
             lineWidth: 1,
             priceScaleId: "right",
+            priceLineVisible: false,
+            title: `${config.label}${period}`,
           });
           s.setData(data.map((p) => ({ time: p.time as Time, value: p.value })));
           indicatorSeriesRef.current.set(type, s);

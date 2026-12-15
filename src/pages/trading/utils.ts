@@ -58,14 +58,36 @@ export function toIndicatorCandles(candles: CandlestickData<Time>[]): CandleData
   }));
 }
 
-/** Format seconds remaining as M:SS or H:MM:SS */
+/** Format seconds remaining as M:SS, H:MM:SS, or Dd HH:MM for a day or more */
 export function formatCountdown(totalSec: number): string {
   if (totalSec <= 0) return "0:00";
-  const h = Math.floor(totalSec / 3600);
+  const d = Math.floor(totalSec / 86_400);
+  const h = Math.floor((totalSec % 86_400) / 3600);
   const m = Math.floor((totalSec % 3600) / 60);
   const s = Math.floor(totalSec % 60);
-  if (h > 0) return `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
-  return `${m}:${String(s).padStart(2, "0")}`;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  if (d > 0) return `${d}d ${pad(h)}:${pad(m)}`;
+  if (h > 0) return `${h}:${pad(m)}:${pad(s)}`;
+  return `${m}:${pad(s)}`;
+}
+
+/**
+ * Seconds until the current candle closes. Uses the last bar's open time when
+ * it is the live bar, so the close matches the exchange's own bucketing (weekly
+ * bars, for one, do not start on the Unix-epoch weekday); otherwise falls back
+ * to epoch-aligned buckets.
+ */
+export function secondsToCandleClose(
+  nowMs: number,
+  intervalMs: number,
+  lastBarOpenSec: number | null,
+): number {
+  if (lastBarOpenSec !== null) {
+    const closeMs = lastBarOpenSec * 1000 + intervalMs;
+    if (closeMs > nowMs && closeMs - nowMs <= intervalMs) return (closeMs - nowMs) / 1000;
+  }
+  const nextBucketStart = (Math.floor(nowMs / intervalMs) + 1) * intervalMs;
+  return (nextBucketStart - nowMs) / 1000;
 }
 
 /** Extract currency codes from a symbol name */

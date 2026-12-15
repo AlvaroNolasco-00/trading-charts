@@ -151,6 +151,7 @@ export type DrawingTool =
   | "fibextension"
   | "ellipse"
   | "arrow"
+  | "arrowmarker"
   | "triangle"
   | "position"
   | "long-position"

@@ -28,6 +28,48 @@ export function snapAngle(anchor: Pt, p: Pt): Pt {
   return { x: anchor.x + r * Math.cos(angle), y: anchor.y + r * Math.sin(angle) };
 }
 
+/**
+ * Outline of a filled arrow marker (TradingView style) from tail `a` to tip `b`:
+ * a shaft that widens from tail to head, then a wide triangular head. Sizes
+ * scale with the arrow's length, with floors so short arrows stay legible.
+ */
+export function arrowMarkerPolygon(a: Pt, b: Pt): Pt[] {
+  const len = dist(a, b);
+  if (len < 1) return [];
+  const ux = (b.x - a.x) / len;
+  const uy = (b.y - a.y) / len;
+  const nx = -uy;
+  const ny = ux;
+  const headLen = Math.min(Math.max(len * 0.3, 10), len * 0.6);
+  const headHalf = Math.max(len * 0.15, 7);
+  const neckHalf = Math.max(len * 0.05, 3);
+  const tailHalf = Math.max(len * 0.025, 2);
+  const neck = { x: b.x - ux * headLen, y: b.y - uy * headLen };
+  const off = (p: Pt, w: number): Pt => ({ x: p.x + nx * w, y: p.y + ny * w });
+  return [
+    off(a, tailHalf),
+    off(neck, neckHalf),
+    off(neck, headHalf),
+    b,
+    off(neck, -headHalf),
+    off(neck, -neckHalf),
+    off(a, -tailHalf),
+  ];
+}
+
+/** Even-odd ray cast: true if p is inside the polygon. */
+export function pointInPolygon(p: Pt, poly: readonly Pt[]): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const pi = poly[i]!;
+    const pj = poly[j]!;
+    if (pi.y > p.y !== pj.y > p.y && p.x < ((pj.x - pi.x) * (p.y - pi.y)) / (pj.y - pi.y) + pi.x) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
 /** True if p is inside the box spanned by two corners, expanded by tolerance. */
 export function pointInBox(
   p: Pt,

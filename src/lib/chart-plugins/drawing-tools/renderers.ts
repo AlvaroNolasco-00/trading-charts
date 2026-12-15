@@ -1,11 +1,13 @@
 import type { BitmapCoordinatesRenderingScope } from "fancy-canvas";
 import type { DrawingLine, DrawingLineStyle } from "../../../pages/trading/constants";
+import { arrowMarkerPolygon } from "./geometry";
 import type { DrawCtxInfo, ResolvedEntry, ResolvedFibLevel } from "./types";
 
 const HANDLE_RADIUS = 5;
 const LINE_WIDTH = 2;
 const FIB_BAND_ALPHA = 0.08;
 const RECT_FILL_ALPHA = 0.14;
+const ARROW_MARKER_ALPHA = 0.9;
 
 interface BPt {
   x: number;
@@ -110,6 +112,9 @@ export function renderEntry(
     case "arrow":
       renderArrow(scope, e);
       break;
+    case "arrowmarker":
+      renderArrowMarker(scope, e);
+      break;
     case "triangle":
       renderTriangle(scope, e);
       break;
@@ -202,6 +207,31 @@ function renderArrow(scope: BitmapCoordinatesRenderingScope, e: ResolvedEntry): 
   if (showHandles(e)) {
     drawHandle(scope, a, e.d.color);
     drawHandle(scope, b, e.d.color);
+  }
+}
+
+// Filled arrow marker: the outline is computed in media px (shared with the
+// hit test) and scaled to the bitmap here.
+function renderArrowMarker(scope: BitmapCoordinatesRenderingScope, e: ResolvedEntry): void {
+  if (e.x1 === null || e.y1 === null || e.x2 === null || e.y2 === null) return;
+  const poly = arrowMarkerPolygon({ x: e.x1, y: e.y1 }, { x: e.x2, y: e.y2 });
+  if (poly.length > 0) {
+    const ctx = scope.context;
+    ctx.save();
+    ctx.fillStyle = hexToRgba(e.d.color, ARROW_MARKER_ALPHA);
+    ctx.beginPath();
+    poly.forEach((p, i) => {
+      const bp = toBitmap(scope, p.x, p.y);
+      if (i === 0) ctx.moveTo(bp.x, bp.y);
+      else ctx.lineTo(bp.x, bp.y);
+    });
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+  if (showHandles(e)) {
+    drawHandle(scope, toBitmap(scope, e.x1, e.y1), e.d.color);
+    drawHandle(scope, toBitmap(scope, e.x2, e.y2), e.d.color);
   }
 }
 

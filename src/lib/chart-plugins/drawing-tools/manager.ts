@@ -321,6 +321,7 @@ export class DrawingToolsManager {
       return { ...two, type: "channel", time3: p1.time, price3: 2 * p1.price - p2.price };
     }
     if (tool === "text") return { ...two, type: "text", text: "Text" };
+    if (tool === "arrowmarker") return { ...two, type: "arrowmarker", color: "#4caf50" };
     return { ...two, type: tool as DrawingType };
   }
 
