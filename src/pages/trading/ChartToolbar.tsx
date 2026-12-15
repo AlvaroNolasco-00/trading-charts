@@ -260,25 +260,7 @@ export function ChartToolbar({
       </div>
 
       {/* Timeframe Selector — locked to 1m while a replay session is active */}
-      <div className="flex items-center gap-0.5 ml-1 shrink-0">
-        {VISIBLE_TIMEFRAMES.map((tf) => (
-          <button
-            key={tf}
-            onClick={() => onTimeframeChange(tf)}
-            disabled={isReplaying}
-            title={isReplaying ? "Timeframe is fixed to 1m during replay" : undefined}
-            className={cn(
-              "px-2 py-1 rounded-md text-xs font-medium transition-all",
-              tf === timeframe
-                ? "bg-primary text-primary-foreground shadow-sm"
-                : "hover:bg-secondary/80 text-muted-foreground hover:text-foreground",
-              isReplaying && "opacity-40 cursor-default",
-            )}
-          >
-            {tf}
-          </button>
-        ))}
-      </div>
+      <TimeframeDropdown timeframe={timeframe} onTimeframeChange={onTimeframeChange} disabled={isReplaying} />
 
       {/* Session replay controls — disabled until the feature is QA'd */}
       {REPLAY_ENABLED && replayAccountId != null && <ReplayHUD accountId={replayAccountId} />}
@@ -504,6 +486,88 @@ const CHART_PLUGIN_ITEMS = [
   { id: "tooltip", icon: Info, label: "OHLCV Tooltip" },
   { id: "delta-tooltip", icon: Activity, label: "Delta Tooltip" },
 ] satisfies Array<{ id: string; icon: LucideIcon; label: string }>;
+
+function TimeframeDropdown({
+  timeframe,
+  onTimeframeChange,
+  disabled,
+}: {
+  timeframe: Timeframe;
+  onTimeframeChange: (tf: Timeframe) => void;
+  disabled: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onMouseDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onMouseDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onMouseDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div ref={containerRef} className="relative ml-1 shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        disabled={disabled}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={`Timeframe ${timeframe}`}
+        title={disabled ? "Timeframe is fixed to 1m during replay" : "Timeframe"}
+        className={cn(
+          "flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium transition-all",
+          open ? "bg-secondary text-foreground" : "hover:bg-secondary/80 text-foreground",
+          disabled && "opacity-40 cursor-default",
+        )}
+      >
+        {timeframe}
+        <ChevronDown className="h-3 w-3 opacity-60" />
+      </button>
+
+      {open && (
+        <div
+          role="menu"
+          className="absolute top-full left-0 z-50 mt-1 bg-card border border-border rounded-lg shadow-xl py-1 min-w-[72px]"
+        >
+          {VISIBLE_TIMEFRAMES.map((tf) => {
+            const isOn = tf === timeframe;
+            return (
+              <button
+                key={tf}
+                type="button"
+                role="menuitemradio"
+                aria-checked={isOn}
+                onClick={() => {
+                  onTimeframeChange(tf);
+                  setOpen(false);
+                }}
+                className={cn(
+                  "w-full px-3 py-1.5 text-xs font-medium text-left hover:bg-secondary",
+                  isOn ? "text-primary" : "text-muted-foreground hover:text-foreground",
+                )}
+              >
+                {tf}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 function PluginsDropdown({
   activePlugins,
