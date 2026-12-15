@@ -55,6 +55,7 @@ import {
   type DrawingTool,
   type MagnetMode,
   REPLAY_ENABLED,
+  TEMPLATES_ENABLED,
   VISIBLE_TIMEFRAMES,
   type Timeframe,
 } from "./constants.ts";
@@ -283,7 +284,7 @@ export function ChartToolbar({
       {REPLAY_ENABLED && replayAccountId != null && <ReplayHUD accountId={replayAccountId} />}
 
       {/* Chart layout templates (save/load/autosave) */}
-      {onSetIndicators && onSetPlugins && (
+      {TEMPLATES_ENABLED && onSetIndicators && onSetPlugins && (
         <ChartTemplatesMenu
           activeIndicators={activeIndicators}
           onSetIndicators={onSetIndicators}
