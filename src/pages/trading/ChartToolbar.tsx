@@ -13,6 +13,7 @@ import {
   ChevronDown,
   Circle,
   Clock,
+  Columns2,
   Crosshair,
   Equal,
   Info,
@@ -39,7 +40,7 @@ import {
   Type,
   X,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { type RefObject, useEffect, useRef, useState } from "react";
 import {
   setIndicatorPeriod,
   useIndicatorPeriods,
@@ -106,6 +107,40 @@ export interface ChartToolbarProps {
   onToggleStayInDrawingMode?: () => void;
   /** Camera button: click downloads a PNG, Shift+click copies it to the clipboard. */
   onScreenshot?: (mode: "download" | "copy") => void;
+  /** Whether the split (compare) view is open. */
+  compareOpen?: boolean;
+  /** Toggle the split view. Shows the Compare button when set. */
+  onToggleCompare?: () => void;
+}
+
+/**
+ * Close a dropdown on a pointer press outside `ref` or on Escape. Listens in the
+ * capture phase so presses on the chart canvas count too.
+ */
+function useDismiss(
+  ref: RefObject<HTMLElement | null>,
+  open: boolean,
+  onClose: () => void,
+): void {
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  });
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onCloseRef.current();
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onCloseRef.current();
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [ref, open]);
 }
 
 export function ChartToolbar({
@@ -137,131 +172,42 @@ export function ChartToolbar({
   stayInDrawingMode = false,
   onToggleStayInDrawingMode,
   onScreenshot,
+  compareOpen,
+  onToggleCompare,
 }: ChartToolbarProps) {
-  const [showSymbolSearch, setShowSymbolSearch] = useState(false);
-  const [symbolFilter, setSymbolFilter] = useState("");
-
-  const filteredSymbols = symbols.filter(
-    (s) =>
-      s.name.toLowerCase().includes(symbolFilter.toLowerCase()) ||
-      (s.category || "").toLowerCase().includes(symbolFilter.toLowerCase()),
-  );
+  const indicatorMenuRef = useRef<HTMLDivElement>(null);
+  useDismiss(indicatorMenuRef, showIndicatorMenu, onToggleIndicatorMenu);
 
   return (
     <div className="flex items-center gap-1 px-2 py-1 border-b border-border bg-card text-xs shrink-0 overflow-x-auto md:overflow-visible flex-nowrap md:flex-wrap no-scrollbar">
       {/* Symbol Selector — TradingView style */}
-      <div className="relative shrink-0">
-        <button
-          onClick={() => setShowSymbolSearch((v) => !v)}
-          className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md hover:bg-secondary font-bold text-sm tracking-tight"
-        >
-          {selectedSymbol}
-          <ChevronDown className="h-3 w-3 opacity-60" />
-        </button>
-
-        {showSymbolSearch && (
-          <>
-            {/* Mobile: full-screen modal (avoids parent overflow clipping) */}
-            <div
-              className="md:hidden fixed inset-0 z-[100] bg-black/60"
-              onClick={() => setShowSymbolSearch(false)}
-            >
-              <div
-                className="fixed inset-x-0 top-0 bg-card border-b border-border shadow-2xl flex flex-col max-h-[85vh]"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center gap-2 p-3 border-b border-border">
-                  <Search className="h-4 w-4 text-muted-foreground shrink-0" />
-                  <input
-                    autoFocus
-                    placeholder="Search symbols..."
-                    value={symbolFilter}
-                    onChange={(e) => setSymbolFilter(e.target.value)}
-                    className="flex-1 bg-transparent text-base outline-none"
-                  />
-                  <button
-                    onClick={() => {
-                      setShowSymbolSearch(false);
-                      setSymbolFilter("");
-                    }}
-                    className="p-1.5 rounded-md hover:bg-secondary"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
-                <div className="flex-1 overflow-y-auto overscroll-contain">
-                  {filteredSymbols.length === 0 ? (
-                    <div className="px-4 py-8 text-center text-sm text-muted-foreground">
-                      No symbols match &ldquo;{symbolFilter}&rdquo;
-                    </div>
-                  ) : (
-                    filteredSymbols.map((s) => (
-                      <button
-                        key={s.id || s.name}
-                        onClick={() => {
-                          onSymbolChange(s.name);
-                          setShowSymbolSearch(false);
-                          setSymbolFilter("");
-                        }}
-                        className={cn(
-                          "w-full flex items-center justify-between px-4 py-3 text-base hover:bg-secondary border-b border-border/40 active:bg-secondary",
-                          s.name === selectedSymbol && "bg-secondary",
-                        )}
-                      >
-                        <div className="flex flex-col items-start">
-                          <span className="font-semibold">{s.name}</span>
-                          {s.displayName && s.displayName !== s.name && (
-                            <span className="text-xs text-muted-foreground">{s.displayName}</span>
-                          )}
-                        </div>
-                        <span className="text-muted-foreground text-xs uppercase tracking-wide">
-                          {s.category || s.assetClass}
-                        </span>
-                      </button>
-                    ))
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Desktop: absolute dropdown */}
-            <div className="hidden md:block absolute top-full left-0 z-50 mt-1 w-64 bg-card border border-border rounded-lg shadow-xl overflow-hidden">
-              <input
-                autoFocus
-                placeholder="Search symbols..."
-                value={symbolFilter}
-                onChange={(e) => setSymbolFilter(e.target.value)}
-                className="w-full px-3 py-2 text-sm border-b border-border bg-card"
-              />
-              <div className="max-h-60 overflow-y-auto">
-                {filteredSymbols.map((s) => (
-                  <button
-                    key={s.id || s.name}
-                    onClick={() => {
-                      onSymbolChange(s.name);
-                      setShowSymbolSearch(false);
-                      setSymbolFilter("");
-                    }}
-                    className={cn(
-                      "w-full flex items-center justify-between px-3 py-1.5 text-sm hover:bg-secondary",
-                      s.name === selectedSymbol && "bg-secondary",
-                    )}
-                  >
-                    <span className="font-medium">{s.name}</span>
-                    {s.displayName && s.displayName !== s.name && (
-                      <span className="text-xs text-muted-foreground ml-2 mr-auto">{s.displayName}</span>
-                    )}
-                    <span className="text-muted-foreground text-xs">{s.category}</span>
-                  </button>
-                ))}
-              </div>
-            </div>
-          </>
-        )}
-      </div>
+      <SymbolPicker
+        selectedSymbol={selectedSymbol}
+        symbols={symbols}
+        onSymbolChange={onSymbolChange}
+      />
 
       {/* Timeframe Selector — locked to 1m while a replay session is active */}
       <TimeframeDropdown timeframe={timeframe} onTimeframeChange={onTimeframeChange} disabled={isReplaying} />
+
+      {/* Split view: a second chart beside the main one */}
+      {onToggleCompare && (
+        <button
+          type="button"
+          onClick={onToggleCompare}
+          disabled={isReplaying}
+          aria-pressed={compareOpen}
+          title={isReplaying ? "Compare is unavailable during replay" : "Compare: split the chart in two"}
+          className={cn(
+            "flex items-center gap-1 px-2 py-1 rounded text-xs shrink-0",
+            compareOpen ? "bg-primary/20 text-primary" : "hover:bg-secondary text-muted-foreground",
+            isReplaying && "opacity-40 cursor-default",
+          )}
+        >
+          <Columns2 className="h-3.5 w-3.5" />
+          <span className="hidden md:inline">Compare</span>
+        </button>
+      )}
 
       {/* Session replay controls — disabled until the feature is QA'd */}
       {REPLAY_ENABLED && replayAccountId != null && <ReplayHUD accountId={replayAccountId} />}
@@ -280,7 +226,7 @@ export function ChartToolbar({
 
       {/* Indicators */}
       {
-        <div className="relative hidden md:block">
+        <div ref={indicatorMenuRef} className="relative hidden md:block">
           <button
             onClick={onToggleIndicatorMenu}
             className={cn(
@@ -388,6 +334,145 @@ export function ChartToolbar({
           <Maximize2 className="h-3 w-3" />
         </button>
       </div>
+    </div>
+  );
+}
+
+/** Symbol button with a search dropdown (full-screen sheet on mobile). */
+export function SymbolPicker({
+  selectedSymbol,
+  symbols,
+  onSymbolChange,
+  className,
+}: {
+  selectedSymbol: string;
+  symbols: ChartToolbarProps["symbols"];
+  onSymbolChange: (s: string) => void;
+  className?: string;
+}) {
+  const [showSymbolSearch, setShowSymbolSearch] = useState(false);
+  const [symbolFilter, setSymbolFilter] = useState("");
+  const containerRef = useRef<HTMLDivElement>(null);
+  useDismiss(containerRef, showSymbolSearch, () => {
+    setShowSymbolSearch(false);
+    setSymbolFilter("");
+  });
+
+  const filteredSymbols = symbols.filter(
+    (s) =>
+      s.name.toLowerCase().includes(symbolFilter.toLowerCase()) ||
+      (s.category || "").toLowerCase().includes(symbolFilter.toLowerCase()),
+  );
+
+  return (
+    <div ref={containerRef} className={cn("relative shrink-0", className)}>
+      <button
+        onClick={() => setShowSymbolSearch((v) => !v)}
+        className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md hover:bg-secondary font-bold text-sm tracking-tight"
+      >
+        {selectedSymbol}
+        <ChevronDown className="h-3 w-3 opacity-60" />
+      </button>
+
+      {showSymbolSearch && (
+        <>
+          {/* Mobile: full-screen modal (avoids parent overflow clipping) */}
+          <div
+            className="md:hidden fixed inset-0 z-[100] bg-black/60"
+            onClick={() => setShowSymbolSearch(false)}
+          >
+            <div
+              className="fixed inset-x-0 top-0 bg-card border-b border-border shadow-2xl flex flex-col max-h-[85vh]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center gap-2 p-3 border-b border-border">
+                <Search className="h-4 w-4 text-muted-foreground shrink-0" />
+                <input
+                  autoFocus
+                  placeholder="Search symbols..."
+                  value={symbolFilter}
+                  onChange={(e) => setSymbolFilter(e.target.value)}
+                  className="flex-1 bg-transparent text-base outline-none"
+                />
+                <button
+                  onClick={() => {
+                    setShowSymbolSearch(false);
+                    setSymbolFilter("");
+                  }}
+                  className="p-1.5 rounded-md hover:bg-secondary"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex-1 overflow-y-auto overscroll-contain">
+                {filteredSymbols.length === 0 ? (
+                  <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+                    No symbols match &ldquo;{symbolFilter}&rdquo;
+                  </div>
+                ) : (
+                  filteredSymbols.map((s) => (
+                    <button
+                      key={s.id || s.name}
+                      onClick={() => {
+                        onSymbolChange(s.name);
+                        setShowSymbolSearch(false);
+                        setSymbolFilter("");
+                      }}
+                      className={cn(
+                        "w-full flex items-center justify-between px-4 py-3 text-base hover:bg-secondary border-b border-border/40 active:bg-secondary",
+                        s.name === selectedSymbol && "bg-secondary",
+                      )}
+                    >
+                      <div className="flex flex-col items-start">
+                        <span className="font-semibold">{s.name}</span>
+                        {s.displayName && s.displayName !== s.name && (
+                          <span className="text-xs text-muted-foreground">{s.displayName}</span>
+                        )}
+                      </div>
+                      <span className="text-muted-foreground text-xs uppercase tracking-wide">
+                        {s.category || s.assetClass}
+                      </span>
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+
+          {/* Desktop: absolute dropdown */}
+          <div className="hidden md:block absolute top-full left-0 z-50 mt-1 w-64 bg-card border border-border rounded-lg shadow-xl overflow-hidden">
+            <input
+              autoFocus
+              placeholder="Search symbols..."
+              value={symbolFilter}
+              onChange={(e) => setSymbolFilter(e.target.value)}
+              className="w-full px-3 py-2 text-sm border-b border-border bg-card"
+            />
+            <div className="max-h-60 overflow-y-auto">
+              {filteredSymbols.map((s) => (
+                <button
+                  key={s.id || s.name}
+                  onClick={() => {
+                    onSymbolChange(s.name);
+                    setShowSymbolSearch(false);
+                    setSymbolFilter("");
+                  }}
+                  className={cn(
+                    "w-full flex items-center justify-between px-3 py-1.5 text-sm hover:bg-secondary",
+                    s.name === selectedSymbol && "bg-secondary",
+                  )}
+                >
+                  <span className="font-medium">{s.name}</span>
+                  {s.displayName && s.displayName !== s.name && (
+                    <span className="text-xs text-muted-foreground ml-2 mr-auto">{s.displayName}</span>
+                  )}
+                  <span className="text-muted-foreground text-xs">{s.category}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

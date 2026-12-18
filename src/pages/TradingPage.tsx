@@ -9,8 +9,10 @@ import { updateChartPreferences } from "../hooks/useChartPreferences.ts";
 import { useTradingStore } from "../services/store.tsx";
 import { useTerminal } from "../terminal/use-terminal.ts";
 import { BottomPanel } from "./trading/BottomPanel.tsx";
-import { ChartPanel } from "./trading/ChartPanel.tsx";
+import { ChartPanel, type ChartHandle } from "./trading/ChartPanel.tsx";
 import { ChartToolbar } from "./trading/ChartToolbar.tsx";
+import { ComparePane } from "./trading/ComparePane.tsx";
+import { useSyncedTimeScales } from "./trading/useSyncedTimeScales.ts";
 import {
   BOTTOM_PANEL_ENABLED,
   MOBILE_ACCOUNT_BAR_ENABLED,
@@ -32,6 +34,18 @@ import { WatchlistPanel } from "./trading/WatchlistPanel.tsx";
  * arrangement compose the panels from `src/terminal/panels.tsx` instead of
  * modifying this file.
  */
+
+const COMPARE_OPEN_KEY = "compareOpen";
+const COMPARE_SYMBOL_KEY = "compareSymbol";
+const COMPARE_SYNC_KEY = "compareSync";
+
+/** First symbol other than the main one, preferring ETH (or BTC when ETH is the main). */
+function defaultCompareSymbol(symbols: ReadonlyArray<{ name: string }>, main: string): string {
+  const others = symbols.filter((s) => s.name !== main);
+  const preferred = ["ETH", "ETHUSD", "ETHUSDT", "BTC", "BTCUSD", "BTCUSDT"];
+  for (const name of preferred) if (others.some((s) => s.name === name)) return name;
+  return others[0]?.name ?? main;
+}
 
 export function TradingPage() {
   // Shared terminal state lives in <TerminalProvider>; this component is the
@@ -117,6 +131,51 @@ export function TradingPage() {
     [showRightPanel, rightPanel],
   );
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
+
+  // ── Split (compare) view: a second chart beside the main one ──
+  const [compareOpen, setCompareOpen] = useState(
+    () => safeStorage.getItem(COMPARE_OPEN_KEY) === "true",
+  );
+  const [compareSymbol, setCompareSymbolState] = useState(
+    () => safeStorage.getItem(COMPARE_SYMBOL_KEY) ?? "",
+  );
+  const setCompareSymbol = useCallback((symbol: string) => {
+    setCompareSymbolState(symbol);
+    safeStorage.setItem(COMPARE_SYMBOL_KEY, symbol);
+  }, []);
+  const toggleCompare = useCallback(() => {
+    setCompareOpen((prev) => {
+      safeStorage.setItem(COMPARE_OPEN_KEY, String(!prev));
+      return !prev;
+    });
+  }, []);
+  // The stored symbol may not exist in this adapter (or none is stored yet):
+  // chart a default until the user picks one.
+  const effectiveCompareSymbol =
+    symbols.length === 0 || symbols.some((s) => s.name === compareSymbol)
+      ? compareSymbol
+      : defaultCompareSymbol(symbols, selectedSymbol);
+  const swapCompare = useCallback(() => {
+    const main = selectedSymbol;
+    setSelectedSymbol(effectiveCompareSymbol);
+    setCompareSymbol(main);
+  }, [selectedSymbol, effectiveCompareSymbol, setSelectedSymbol, setCompareSymbol]);
+  // Replay rewrites the main chart's data, so the split view sits it out.
+  const showCompare = compareOpen && !isReplaying && effectiveCompareSymbol !== "";
+
+  // Pan/zoom sync between the two charts (on unless turned off).
+  const [compareSync, setCompareSync] = useState(
+    () => safeStorage.getItem(COMPARE_SYNC_KEY) !== "false",
+  );
+  const toggleCompareSync = useCallback(() => {
+    setCompareSync((prev) => {
+      safeStorage.setItem(COMPARE_SYNC_KEY, String(!prev));
+      return !prev;
+    });
+  }, []);
+  const [mainChart, setMainChart] = useState<ChartHandle | null>(null);
+  const [compareChart, setCompareChart] = useState<ChartHandle | null>(null);
+  useSyncedTimeScales(mainChart, compareChart, showCompare && compareSync);
 
   // ── Vertical resize: chart vs bottom panel ──
   const [bottomPanelHeight, setBottomPanelHeight] = useState(() => {
@@ -220,6 +279,8 @@ export function TradingPage() {
           updateChartPreferences({ stayInDrawingMode: !chartPrefs.stayInDrawingMode })
         }
         onScreenshot={(mode) => screenshotRef.current?.(mode)}
+        compareOpen={showCompare}
+        onToggleCompare={toggleCompare}
       />
 
       <MarketClosedBanner symbolInfo={symbolInfo} />
@@ -228,8 +289,9 @@ export function TradingPage() {
       <div className="flex flex-col md:flex-row flex-1 overflow-hidden">
         {/* Chart + Bottom Panel */}
         <div className="flex flex-col flex-1 min-w-0">
-          {/* Chart Area */}
-          <div className="flex-1 min-h-[200px] relative">
+          {/* Chart Area — split in two (side by side, stacked on mobile) when comparing */}
+          <div className="flex-1 min-h-[200px] flex flex-col md:flex-row">
+          <div className="flex-1 min-h-0 min-w-0 relative">
             <ChartPanel
               candles={replayCandles ?? candles ?? []}
               selectedSymbol={selectedSymbol}
@@ -264,7 +326,22 @@ export function TradingPage() {
               onClearDrawings={clearDrawings}
               onClearIndicators={handleClearIndicators}
               screenshotRef={screenshotRef}
+              onChartReady={setMainChart}
             />
+          </div>
+          {showCompare && (
+            <div className="flex-1 min-h-0 min-w-0 border-t md:border-t-0 md:border-l border-border">
+              <ComparePane
+                symbol={effectiveCompareSymbol}
+                onSymbolChange={setCompareSymbol}
+                onSwap={swapCompare}
+                onClose={toggleCompare}
+                syncEnabled={compareSync}
+                onToggleSync={toggleCompareSync}
+                onChartReady={setCompareChart}
+              />
+            </div>
+          )}
           </div>
 
           {/* Replay timeline scrubber — disabled until the feature is QA'd */}

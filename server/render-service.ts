@@ -8,6 +8,11 @@
  *   POST /render  {"exchange":"binance","par":"BTCUSDT","tf":"4h"}
  *   POST /datos   same body, numbers only (no browser)
  *
+ * Non-ccxt providers (Yahoo, OANDA): the caller downloads the candles and sends them as
+ * "barras" ([[ts_ms,o,h,l,c,v],…]), optionally "barras_perfil" + "tf_perfil" (finer bars for the
+ * volume profile) and "origen" ({exchange, simbolo, id, base, mercado, sesion_aplicada}).
+ * Nothing is downloaded then.
+ *
  * Env: OC_RENDER_PORT (7420), OC_RENDER_TOKEN (optional; then send X-OC-Token).
  * Binds to 127.0.0.1 only and never writes files: callers save the PNG.
  */
@@ -32,7 +37,7 @@ import { buildData, buildRenderSpec, computeSeries, type DataPayload } from "./p
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 export const DEFAULT_PORT = 7420;
-const BODY_LIMIT = 256 * 1024;
+const BODY_LIMIT = 16 * 1024 * 1024; // local service; candles sent by the caller (barras) are ~0.5 MB
 const RENDER_TIMEOUT_MS = 60_000;
 const PLUGIN_IDS = ["volume-profile", "session-breaks", "session", "bands", "crosshair", "tooltip", "delta-tooltip"];
 const INDICATOR_IDS = INDICATOR_REGISTRY.map((r) => r.type) as string[];
@@ -185,6 +190,10 @@ function fetchRequest(body: RenderRequest): FetchRequest & { velas: number } {
     simbolo: body.simbolo,
     hasta: body.hasta,
     sesion: body.sesion,
+    barras: body.barras,
+    barras_perfil: body.barras_perfil,
+    tf_perfil: body.tf_perfil,
+    origen: body.origen,
   };
 }
 
