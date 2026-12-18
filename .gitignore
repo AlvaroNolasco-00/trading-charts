@@ -12,3 +12,6 @@ test-results
 dist-lib
 *.tgz
 dist-render
+
+# Local-only notes
+docs/DIBUJOS_TRADING.md
