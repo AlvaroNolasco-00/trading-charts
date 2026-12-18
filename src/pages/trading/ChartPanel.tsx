@@ -207,6 +207,12 @@ function makeHistoryLoader(
 
 // ── Props ────────────────────────────────────────────────────
 
+/** The live chart instance and its main candle series. */
+export interface ChartHandle {
+  chart: IChartApi;
+  series: ISeriesApi<"Candlestick">;
+}
+
 export interface ChartPanelProps {
   candles: Candle[];
   selectedSymbol: string;
@@ -270,6 +276,12 @@ export interface ChartPanelProps {
   onClearIndicators?: () => void;
   /** Parent reads this ref to trigger a screenshot (toolbar camera button). */
   screenshotRef?: MutableRefObject<((mode: "download" | "copy") => void) | null>;
+  /**
+   * Receives the live chart and candle series once created (again after a
+   * theme change recreates them), and null when they go away. Must be stable:
+   * pass a state setter or a memoised callback.
+   */
+  onChartReady?: (handle: ChartHandle | null) => void;
   /**
    * Session replay is active — candles are a historical slice, so the
    * staleness watchdog must not treat the old last-bar as a data gap.
@@ -1034,6 +1046,7 @@ export function ChartPanel({
   onClearDrawings,
   onClearIndicators,
   screenshotRef,
+  onChartReady,
   isReplaying = false,
 }: ChartPanelProps) {
   const queryClient = useQueryClient();
@@ -1345,6 +1358,16 @@ export function ChartPanel({
       screenshotRef.current = null;
     };
   }, [screenshotRef, handleScreenshot]);
+
+  // Hand the chart to the parent (split-view sync). chartEpoch bumps each time
+  // the chart is (re)created.
+  useEffect(() => {
+    const chart = chartRef.current;
+    const series = candleSeriesRef.current;
+    if (!onChartReady || !chart || !series) return;
+    onChartReady({ chart, series });
+    return () => onChartReady(null);
+  }, [onChartReady, chartEpoch]);
 
   const handleCopyPrice = useCallback(
     (price: number) => {

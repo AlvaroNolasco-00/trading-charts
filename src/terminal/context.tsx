@@ -46,7 +46,7 @@ import {
 } from "../pages/trading/constants.ts";
 import { useReplayChartData } from "../pages/trading/useReplayChartData.ts";
 import { useReplayPlayback } from "../pages/trading/useReplayPlayback.ts";
-import { getPipDigits } from "../pages/trading/utils.ts";
+import { deepLimitFor, getPipDigits } from "../pages/trading/utils.ts";
 
 /**
  * Shared terminal state.
@@ -95,30 +95,6 @@ function getErrorMessage(err: unknown): string {
     if (typeof message === "string" && message.length > 0) return message;
   }
   return "Request failed";
-}
-
-/** How many bars to request once the first paint has landed. */
-function deepLimitFor(timeframe: Timeframe): number {
-  switch (timeframe) {
-    case "1m":
-      return 3_000;
-    case "5m":
-      return 5_000;
-    case "15m":
-      return 12_000;
-    case "30m":
-      return 8_000;
-    case "1h":
-      return 8_000;
-    case "4h":
-      return 4_000;
-    case "1d":
-      return 2_000;
-    case "1w":
-      return 520;
-    default:
-      return 5_000;
-  }
 }
 
 export function TerminalProvider({ children }: { children: ReactNode }) {

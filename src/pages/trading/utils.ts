@@ -119,3 +119,27 @@ export function getCandleBucketTime(timestampMs: number, tf: Timeframe): number 
   const ms = intervals[tf];
   return Math.floor((Math.floor(timestampMs / ms) * ms) / 1000);
 }
+
+/** How many bars to request once the first paint has landed. */
+export function deepLimitFor(timeframe: Timeframe): number {
+  switch (timeframe) {
+    case "1m":
+      return 3_000;
+    case "5m":
+      return 5_000;
+    case "15m":
+      return 12_000;
+    case "30m":
+      return 8_000;
+    case "1h":
+      return 8_000;
+    case "4h":
+      return 4_000;
+    case "1d":
+      return 2_000;
+    case "1w":
+      return 520;
+    default:
+      return 5_000;
+  }
+}
