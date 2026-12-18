@@ -40,6 +40,23 @@ export interface FetchRequest {
   /** Cut the candles at this date ("YYYY-MM-DD HH:MM" local, or ISO). */
   hasta?: string;
   sesion?: "auto" | "24h";
+  /** Candles supplied by the caller, `[ts_ms, open, high, low, close, volume][]`: nothing is downloaded. */
+  barras?: number[][];
+  /** Finer candles for the volume profile (same shape) and their timeframe, ccxt name. */
+  barras_perfil?: number[][];
+  tf_perfil?: string;
+  /** Where the supplied candles come from (a provider the caller reads, not a ccxt exchange). */
+  origen?: SuppliedOrigin;
+}
+
+export interface SuppliedOrigin {
+  exchange?: string;
+  simbolo?: string;
+  id?: string;
+  base?: string;
+  mercado?: "spot" | "futuros";
+  /** The caller already dropped the candles with the market closed (gold, forex). */
+  sesion_aplicada?: boolean;
 }
 
 export interface MarketCandles {
@@ -54,6 +71,8 @@ export interface MarketCandles {
   removedBySession: number;
   untilMs: number;
   lastOpen: boolean;
+  /** Set when the candles came in the request body: the profile uses these bars, no download. */
+  supplied?: { profileBars: Bar[]; profileTf: string };
 }
 
 export const WARMUP = 300;
@@ -135,12 +154,53 @@ async function downloadBars(ex: Exchange, symbol: string, tf: string, sinceMs: n
     .filter((b) => [b.open, b.high, b.low, b.close].every(Number.isFinite));
 }
 
+/** Validate `[ts,o,h,l,c,v][]` from the request body: finite, sorted by time, one per timestamp. */
+export function parseSuppliedBars(raw: unknown, what: string): Bar[] {
+  if (!Array.isArray(raw)) throw new InputError(`${what} must be an array of [ts, open, high, low, close, volume]`);
+  const byTs = new Map<number, Bar>();
+  for (const row of raw) {
+    if (!Array.isArray(row) || row.length < 5) throw new InputError(`${what}: each bar needs [ts, open, high, low, close, volume]`);
+    const [ts, open, high, low, close, volume] = row.map(Number) as [number, number, number, number, number, number?];
+    if (![ts, open, high, low, close].every(Number.isFinite)) continue;
+    byTs.set(ts, { ts, open, high, low, close, volume: Number.isFinite(volume) ? volume! : 0 });
+  }
+  return [...byTs.values()].sort((a, b) => a.ts - b.ts);
+}
+
+/** Candles the caller already downloaded (non-ccxt providers): same output as a download. */
+function suppliedCandles(req: FetchRequest, tf: string, untilMs: number): MarketCandles {
+  const total = Math.floor(req.velas ?? 300) + WARMUP;
+  const bars = parseSuppliedBars(req.barras, "barras")
+    .filter((b) => b.ts <= untilMs)
+    .slice(-total);
+  if (bars.length === 0) throw new InputError("barras has no candles up to the requested date");
+  const o = req.origen ?? {};
+  const symbol = o.simbolo ?? req.par;
+  const last = bars[bars.length - 1]!;
+  const profileTf = req.tf_perfil ? normalizeTf(req.tf_perfil) : INTRABAR[tf] ?? tf;
+  return {
+    exchange: o.exchange ?? req.exchange,
+    symbol,
+    id: o.id ?? symbol,
+    base: o.base ?? req.par,
+    market: o.mercado ?? "spot",
+    tf,
+    bars,
+    session: !!o.sesion_aplicada,
+    removedBySession: 0,
+    untilMs,
+    lastOpen: barEndMs(last.ts, tf) > untilMs,
+    supplied: { profileBars: req.barras_perfil ? parseSuppliedBars(req.barras_perfil, "barras_perfil") : [], profileTf },
+  };
+}
+
 export async function fetchCandles(req: FetchRequest): Promise<MarketCandles> {
   if (!req.exchange || !req.par || !req.tf) throw new InputError("exchange, par and tf are required");
   const tf = normalizeTf(req.tf);
   const visible = Math.floor(req.velas ?? 300);
   if (!(visible >= 10 && visible <= MAX_VISIBLE)) throw new InputError(`velas must be 10..${MAX_VISIBLE}`);
   const untilMs = req.hasta ? parseUntil(req.hasta) : Date.now();
+  if (req.barras != null) return suppliedCandles(req, tf, untilMs);
 
   const ex = await openExchange(req.exchange);
   const m = resolveMarket(ex.markets as never, req.par, req.mercado ?? "auto", req.simbolo);
@@ -189,10 +249,18 @@ export async function fetchCandles(req: FetchRequest): Promise<MarketCandles> {
  */
 export async function fetchProfile(mc: MarketCandles, nBars: number, intrabar = true): Promise<ProfileInput> {
   const base = chartProfileInput(mc, nBars);
-  const itf = INTRABAR[mc.tf];
+  const itf = mc.supplied?.profileTf ?? INTRABAR[mc.tf];
   if (!intrabar || !itf) return base;
   const first = base.chartFromTs;
   const end = barEndMs(mc.bars[mc.bars.length - 1]!.ts, mc.tf);
+  if (mc.supplied) {
+    // Candles came in the body: the profile uses the bars the caller sent, never a download.
+    const bars = mc.supplied.profileBars.filter((b) => b.ts >= first && b.ts < end);
+    if (bars.length === 0 || bars[0]!.ts > first + tfSeconds(mc.tf) * 1000) {
+      return { ...base, warning: `perfil con velas ${mc.tf} (sin barras_perfil ${itf} que cubran la ventana)` };
+    }
+    return { ...base, bars, tf: itf };
+  }
   try {
     const ex = await openExchange(mc.exchange);
     let bars = (await downloadBars(ex, mc.symbol, itf, first, mc.untilMs)).filter((b) => b.ts >= first && b.ts < end);
