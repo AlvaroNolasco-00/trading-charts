@@ -8,9 +8,12 @@ test.describe("terminal (mocked Hyperliquid testnet)", () => {
     await expect(page.getByTestId("hl-topbar").getByText(/^testnet$/i)).toBeVisible();
     await openSymbolPicker(page);
 
-    // Each dropdown row reads "<symbol>[<display name>]<category>".
+    // Each category is a labelled section; its rows read "<symbol>[<display name>]".
     const row = (symbol: string, category: string) =>
-      page.getByRole("button", { name: new RegExp(`^${symbol}\\s*(?:[A-Za-z0-9/ .:-]+?\\s*)?${category}$`) }).filter({ visible: true });
+      page
+        .getByRole("region", { name: category, exact: true })
+        .getByRole("button")
+        .filter({ has: page.getByText(symbol, { exact: true }), visible: true });
     await expect(row("BTC", "Crypto")).toBeVisible();
     await expect(row("xyz:EUR", "Forex")).toBeVisible();
     await expect(row("xyz:GOLD", "Commodities")).toBeVisible();
