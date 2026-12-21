@@ -43,6 +43,10 @@ import type { IndicatorType } from "../../lib/indicators.ts";
 import { cn } from "../../lib/utils.ts";
 import { api } from "../../services/api.ts";
 import { queryKeys } from "../../services/queries.ts";
+import {
+  findHistorySourceBoundary,
+  HistorySourceMarker,
+} from "../../lib/chart-plugins/history-source/history-source.ts";
 import type { Candle, Order, Position, Symbol } from "../../services/schemas.ts";
 import { toast } from "../../services/toast.ts";
 import {
@@ -1253,6 +1257,27 @@ export function ChartPanel({
     return extra.length === 0 ? candles : [...extra, ...candles];
   }, [historicalExtra, candles, selectedSymbol, timeframe]);
   const { chartData, volumeData } = useChartData(allCandles, colors);
+
+  // Mark where bars borrowed from another instrument end (see Candle.source).
+  const historySource = useMemo(() => findHistorySourceBoundary(allCandles), [allCandles]);
+  const historySourceTime = historySource?.time;
+  const historySourceLabel = historySource?.label;
+  useEffect(() => {
+    const series = candleSeriesRef.current;
+    if (!series || historySourceTime === undefined || !historySourceLabel) return;
+    const marker = new HistorySourceMarker(
+      { time: historySourceTime, label: historySourceLabel },
+      colors.text,
+    );
+    series.attachPrimitive(marker);
+    return () => {
+      try {
+        series.detachPrimitive(marker);
+      } catch {
+        /* the chart was already removed */
+      }
+    };
+  }, [historySourceTime, historySourceLabel, colors.text, chartEpoch]);
 
   const {
     newsConfig,

@@ -44,6 +44,17 @@ subtracts a millisecond. Without it, the boundary bar comes back on every page
 of scroll-back history and the chart accumulates duplicates. The conformance
 suite caught exactly this when the adapter was first written.
 
+## Extending a short history
+
+Gold's perpetual was only listed in December 2025. On `1d` and `1w`, bars from
+before that come from PAXG spot, declared as `olderHistory` in `SYMBOL_MAP`.
+Each borrowed bar carries `source: "PAXG"`, which makes the chart draw a line
+where they end. Prices are not adjusted, so expect a small step there.
+
+Stocks and ETFs use `olderHistory: { file: true }` instead: daily bars that
+`pnpm run fetch:history` saves to `public/history`, grouped into weeks for `1w`.
+Without the file, the chart shows only Binance's own bars.
+
 ## Verify your own adapter
 
 ```bash

@@ -43,6 +43,9 @@ const FUTURES_SYMBOLS = {
   QQQ: "QQQUSDT",
   NVDA: "NVDAUSDT",
   GOOGL: "GOOGLUSDT",
+  EBAY: "EBAYUSDT",
+  MELI: "MELIUSDT",
+  ANT: "ANTUSDT",
 };
 
 // Display symbol -> Binance Alpha market. Ondo tokenized stocks are only listed

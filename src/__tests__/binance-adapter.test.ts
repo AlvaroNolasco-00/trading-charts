@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { findHistorySourceBoundary } from "../lib/chart-plugins/history-source/history-source";
 import {
   buildKlineUrl,
   buildStreamUrl,
   createBinanceMarketData,
+  dailyToWeekly,
   fromBinancePair,
   klineFrameToEvent,
   klineStreamName,
@@ -430,5 +432,124 @@ describe("createBinanceMarketData live klines", () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe("gold history from before the perpetual was listed", () => {
+  const WEEK = 7 * 86_400_000;
+  const LISTED = Date.UTC(2025, 11, 8);
+  const bar = (t: number): BinanceKline => [t, "1", "2", "0.5", "1.5", "10"];
+  const json = (rows: unknown, status = 200) => new Response(JSON.stringify(rows), { status });
+
+  function setup(older: () => Response, native: BinanceKline[] = [bar(LISTED), bar(LISTED + WEEK)]) {
+    const urls: URL[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      urls.push(url);
+      return url.searchParams.get("symbol") === "PAXGUSDT" ? older() : json(native);
+    }) as unknown as typeof fetch;
+    return { urls, data: createBinanceMarketData({ symbols: ["XAUUSD", "ANT"], fetchImpl }) };
+  }
+
+  it("prepends labelled PAXG spot bars that end before the first native bar", async () => {
+    const { urls, data } = setup(() => json([bar(LISTED - 2 * WEEK), bar(LISTED - WEEK)]));
+    const candles = await data.getCandles({ symbol: "XAUUSD", timeframe: "1w", limit: 300 });
+
+    expect(candles.map((c) => c.source)).toEqual(["PAXG", "PAXG", undefined, undefined]);
+    expect(candles.map((c) => c.time)).toEqual([...candles.map((c) => c.time)].sort((a, b) => a - b));
+    expect(urls[1]!.host).toBe("api.binance.com");
+    expect(urls[1]!.searchParams.get("limit")).toBe("298");
+    expect(urls[1]!.searchParams.get("endTime")).toBe(String(LISTED - 1));
+    expect(findHistorySourceBoundary(candles)).toEqual({ time: LISTED / 1000, label: "PAXG" });
+  });
+
+  it("serves a scroll-back page that predates the listing", async () => {
+    const { urls, data } = setup(() => json([bar(LISTED - 5 * WEEK)]), []);
+    const request = { symbol: "XAUUSD", timeframe: "1w", fromMs: LISTED - 9 * WEEK, toMs: LISTED - 4 * WEEK };
+    expect(await data.getCandles(request)).toHaveLength(1);
+    expect(urls[1]!.searchParams.get("startTime")).toBe(String(request.fromMs));
+    expect(urls[1]!.searchParams.get("endTime")).toBe(String(request.toMs - 1));
+  });
+
+  it("borrows nothing for short intervals, other symbols or a full page", async () => {
+    const { urls, data } = setup(() => json([]));
+    await data.getCandles({ symbol: "XAUUSD", timeframe: "1h", limit: 300 });
+    await data.getCandles({ symbol: "ANT", timeframe: "1w", limit: 300 });
+    await data.getCandles({ symbol: "XAUUSD", timeframe: "1w", limit: 2 });
+    expect(urls.map((u) => u.searchParams.get("symbol"))).not.toContain("PAXGUSDT");
+  });
+
+  it("keeps the native bars when PAXG fails, but rejects when there are none", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const request = { symbol: "XAUUSD", timeframe: "1w", toMs: LISTED };
+    expect(await setup(() => json({}, 500)).data.getCandles(request)).toHaveLength(2);
+    await expect(setup(() => json({}, 500), []).data.getCandles(request)).rejects.toThrow("500");
+    warn.mockRestore();
+  });
+
+  it("finds no boundary when every bar is native", () => {
+    expect(findHistorySourceBoundary([{ time: 1 }, { time: 2 }])).toBeNull();
+  });
+});
+
+describe("stock history from before the perpetual was listed", () => {
+  const DAY = 86_400;
+  const LISTED = Date.UTC(2026, 2, 23) / 1000; // a Monday
+  const row = (time: number, o = 10, h = 12, l = 9, c = 11, v = 5) => [time, o, h, l, c, v];
+  const native: BinanceKline[] = [[LISTED * 1000, "20", "21", "19", "20", "1"]];
+
+  function setup(file: () => Response) {
+    const files: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (!url.startsWith("/history/")) {
+        // Nothing traded before the listing.
+        const end = new URL(url).searchParams.get("endTime");
+        return Response.json(end && Number(end) < LISTED * 1000 ? [] : native);
+      }
+      files.push(url);
+      return file();
+    }) as unknown as typeof fetch;
+    return { files, data: createBinanceMarketData({ symbols: ["NVDA"], fetchImpl, historyBaseUrl: "/history" }) };
+  }
+
+  it("groups days into Monday weeks", () => {
+    const candle = (time: number, high: number, close: number) => ({ time, open: 10, high, low: 9, close, volume: 5 });
+    // Friday, then Monday and Tuesday of the next week.
+    const weeks = dailyToWeekly([
+      candle(LISTED - 3 * DAY, 12, 11),
+      candle(LISTED, 15, 13),
+      candle(LISTED + DAY, 14, 12),
+    ]);
+    expect(weeks).toEqual([
+      { time: LISTED - 7 * DAY, open: 10, high: 12, low: 9, close: 11, volume: 5 },
+      { time: LISTED, open: 10, high: 15, low: 9, close: 12, volume: 10 },
+    ]);
+  });
+
+  it("prepends saved bars, never overlapping native ones, and pages back from one download", async () => {
+    const rows = [row(LISTED - 3 * DAY), row(LISTED - 2 * DAY), row(LISTED - DAY), row(LISTED), row(LISTED + DAY)];
+    const { files, data } = setup(() => Response.json(rows));
+    const candles = await data.getCandles({ symbol: "NVDA", timeframe: "1d", limit: 3 });
+    expect(candles.map((c) => [c.time, c.source])).toEqual([
+      [LISTED - 2 * DAY, "NVDA stock"],
+      [LISTED - DAY, "NVDA stock"],
+      [LISTED, undefined],
+    ]);
+    const page = await data.getCandles({
+      symbol: "NVDA", timeframe: "1d", fromMs: 0, toMs: (LISTED - 2 * DAY) * 1000,
+    });
+    expect(page.map((c) => c.time)).toEqual([LISTED - 3 * DAY]);
+    expect(files).toEqual(["/history/NVDA.json"]);
+  });
+
+  it("shows only native bars when the file was never downloaded", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    const html = () => new Response("<!doctype html>", { headers: { "content-type": "text/html" } });
+    for (const missing of [html, () => new Response("", { status: 404 })]) {
+      const { data } = setup(missing);
+      expect(await data.getCandles({ symbol: "NVDA", timeframe: "1w", limit: 300 })).toHaveLength(1);
+    }
+    info.mockRestore();
   });
 });

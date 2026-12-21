@@ -178,6 +178,11 @@ export const CandleSchema = z.object({
   close: z.number(),
   volume: z.number(),
   timestamp: z.union([z.number(), z.string()]).optional(),
+  /**
+   * Set only on bars borrowed from another instrument to extend a short
+   * history, naming that instrument. The chart marks where they end.
+   */
+  source: z.string().optional(),
 });
 export type Candle = z.infer<typeof CandleSchema>;
 

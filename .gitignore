@@ -13,5 +13,8 @@ dist-lib
 *.tgz
 dist-render
 
+# Downloaded by `pnpm run fetch:history`; not ours to redistribute
+public/history
+
 # Local-only notes
 docs/DIBUJOS_TRADING.md

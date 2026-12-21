@@ -67,6 +67,7 @@
     "builder:claim": "tsx scripts/builder/claim.ts",
     "builder:health": "tsx scripts/builder/health.ts",
     "preview": "vite preview",
+    "fetch:history": "node scripts/fetch-stock-history.mjs",
     "typecheck": "tsc --noEmit",
     "typecheck:server": "tsc -p tsconfig.server.json",
     "lint": "eslint src/",
