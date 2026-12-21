@@ -45,6 +45,9 @@ export const DEMO_SYMBOLS: Symbol[] = [
   instrument("QQQ", "Nasdaq-100 ETF", 0.01, "INDICES"),
   instrument("NVDA", "NVIDIA", 0.01, "STOCKS"),
   instrument("GOOGL", "Alphabet (Google)", 0.01, "STOCKS"),
+  instrument("EBAY", "eBay", 0.01, "STOCKS"),
+  instrument("MELI", "MercadoLibre", 0.01, "STOCKS"),
+  instrument("ANT", "Anthropic", 0.01, "STOCKS"),
   // Binance Alpha: Ondo tokenized NVIDIA (NVDAon).
   instrument("NVDAONUSD", "NVIDIA (Ondo)", 0.01, "STOCKS"),
 ];

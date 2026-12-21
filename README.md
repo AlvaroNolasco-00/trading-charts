@@ -789,9 +789,21 @@ nothing. The Hyperliquid adapter is not part of the npm package's core entry; on
 
 Demo instruments are defined in `src/services/demo/instruments.ts` (currently
 BTCUSD, ETHUSD, SOLUSD, BNBUSD, XRPUSD, ADAUSD, AVAXUSD, DOTUSD, LTCUSD,
-QNTUSD, XAUUSD, SPY, QQQ, NVDA, GOOGL and NVDAONUSD). Gold, SPY, QQQ, NVDA and
-GOOGL come from Binance Futures TradFi perpetuals, and NVDAONUSD (Ondo tokenized NVIDIA) from Binance
-Alpha, so their history only starts at each market's launch. To add one:
+QNTUSD, XAUUSD, SPY, QQQ, NVDA, GOOGL, EBAY, MELI, ANT and NVDAONUSD). Gold, SPY,
+QQQ and the stocks come from Binance Futures TradFi perpetuals, and NVDAONUSD (Ondo tokenized NVIDIA) from Binance
+Alpha, so their history only starts at each market's launch. With the live
+Binance adapter, gold's daily and weekly charts continue further back with real
+PAXG (PAX Gold) spot bars, and a dashed line marks where they end.
+
+SPY, QQQ, NVDA, GOOGL, EBAY and MELI can continue back to their first trading
+day in the same way. Their daily bars come from Yahoo Finance and are not
+bundled, so download your own copy, and again after a stock split:
+
+```bash
+pnpm run fetch:history
+```
+
+To add an instrument:
 
 1. Add a `Symbol` entry (name, tick size, contract size, etc.).
 2. Add its trading pair to the `SYMBOLS` map in `scripts/fetch-demo-data.mjs`

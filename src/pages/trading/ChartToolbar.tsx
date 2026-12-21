@@ -51,6 +51,7 @@ import {
   type IndicatorConfig,
   type IndicatorType,
 } from "../../lib/indicators.ts";
+import { groupSymbols } from "../../lib/symbol-groups.ts";
 import { cn } from "../../lib/utils.ts";
 import {
   type DrawingLine,
@@ -363,6 +364,7 @@ export function SymbolPicker({
       s.name.toLowerCase().includes(symbolFilter.toLowerCase()) ||
       (s.category || "").toLowerCase().includes(symbolFilter.toLowerCase()),
   );
+  const symbolGroups = groupSymbols(filteredSymbols);
 
   return (
     <div ref={containerRef} className={cn("relative shrink-0", className)}>
@@ -410,29 +412,33 @@ export function SymbolPicker({
                     No symbols match &ldquo;{symbolFilter}&rdquo;
                   </div>
                 ) : (
-                  filteredSymbols.map((s) => (
-                    <button
-                      key={s.id || s.name}
-                      onClick={() => {
-                        onSymbolChange(s.name);
-                        setShowSymbolSearch(false);
-                        setSymbolFilter("");
-                      }}
-                      className={cn(
-                        "w-full flex items-center justify-between px-4 py-3 text-base hover:bg-secondary border-b border-border/40 active:bg-secondary",
-                        s.name === selectedSymbol && "bg-secondary",
-                      )}
-                    >
-                      <div className="flex flex-col items-start">
-                        <span className="font-semibold">{s.name}</span>
-                        {s.displayName && s.displayName !== s.name && (
-                          <span className="text-xs text-muted-foreground">{s.displayName}</span>
-                        )}
+                  symbolGroups.map((group) => (
+                    <section key={group.label} aria-label={group.label}>
+                      <div className="sticky top-0 z-10 bg-card border-b border-border px-4 py-2 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                        {group.label}
                       </div>
-                      <span className="text-muted-foreground text-xs uppercase tracking-wide">
-                        {s.category || s.assetClass}
-                      </span>
-                    </button>
+                      {group.symbols.map((s) => (
+                        <button
+                          key={s.id || s.name}
+                          onClick={() => {
+                            onSymbolChange(s.name);
+                            setShowSymbolSearch(false);
+                            setSymbolFilter("");
+                          }}
+                          className={cn(
+                            "w-full flex items-center justify-between px-4 py-3 text-base hover:bg-secondary border-b border-border/40 active:bg-secondary",
+                            s.name === selectedSymbol && "bg-secondary",
+                          )}
+                        >
+                          <div className="flex flex-col items-start">
+                            <span className="font-semibold">{s.name}</span>
+                            {s.displayName && s.displayName !== s.name && (
+                              <span className="text-xs text-muted-foreground">{s.displayName}</span>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </section>
                   ))
                 )}
               </div>
@@ -449,25 +455,31 @@ export function SymbolPicker({
               className="w-full px-3 py-2 text-sm border-b border-border bg-card"
             />
             <div className="max-h-60 overflow-y-auto">
-              {filteredSymbols.map((s) => (
-                <button
-                  key={s.id || s.name}
-                  onClick={() => {
-                    onSymbolChange(s.name);
-                    setShowSymbolSearch(false);
-                    setSymbolFilter("");
-                  }}
-                  className={cn(
-                    "w-full flex items-center justify-between px-3 py-1.5 text-sm hover:bg-secondary",
-                    s.name === selectedSymbol && "bg-secondary",
-                  )}
-                >
-                  <span className="font-medium">{s.name}</span>
-                  {s.displayName && s.displayName !== s.name && (
-                    <span className="text-xs text-muted-foreground ml-2 mr-auto">{s.displayName}</span>
-                  )}
-                  <span className="text-muted-foreground text-xs">{s.category}</span>
-                </button>
+              {symbolGroups.map((group) => (
+                <section key={group.label} aria-label={group.label}>
+                  <div className="sticky top-0 bg-card border-b border-border px-3 py-1 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {group.label}
+                  </div>
+                  {group.symbols.map((s) => (
+                    <button
+                      key={s.id || s.name}
+                      onClick={() => {
+                        onSymbolChange(s.name);
+                        setShowSymbolSearch(false);
+                        setSymbolFilter("");
+                      }}
+                      className={cn(
+                        "w-full flex items-center justify-between px-3 py-1.5 text-sm hover:bg-secondary",
+                        s.name === selectedSymbol && "bg-secondary",
+                      )}
+                    >
+                      <span className="font-medium">{s.name}</span>
+                      {s.displayName && s.displayName !== s.name && (
+                        <span className="text-xs text-muted-foreground ml-2 mr-auto">{s.displayName}</span>
+                      )}
+                    </button>
+                  ))}
+                </section>
               ))}
             </div>
           </div>

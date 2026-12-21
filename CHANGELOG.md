@@ -9,6 +9,13 @@ major version is `0`, minor releases may contain breaking changes.
 
 ### Added
 
+- **Longer gold history on the Binance adapter.** Daily and weekly XAUUSD charts continue past the perpetual's
+  December 2025 listing with real PAXG spot bars back to August 2020. A dashed line labelled with the source marks
+  where they end. Adapters can do the same for any instrument through the new optional `Candle.source`.
+- **Longer stock history on the Binance adapter.** `pnpm run fetch:history` downloads the daily bars of SPY, QQQ,
+  NVDA, GOOGL, EBAY and MELI from before Binance listed them, for the daily and weekly charts.
+- **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
+- **New instruments:** eBay (EBAY), MercadoLibre (MELI) and Anthropic (ANT), from Binance TradFi perpetuals.
 - **Hyperliquid broker.** `createHyperliquidAdapter()` composes live market data (including HIP-3 markets),
   non-custodial trading with a browser-held agent key, and account-scoped storage. It passes the adapter
   conformance suite for market data. Setting `VITE_HL_BUILDER_ADDRESS` makes it the default backend of the
