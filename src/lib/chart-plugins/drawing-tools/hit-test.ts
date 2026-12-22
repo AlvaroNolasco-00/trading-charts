@@ -57,9 +57,45 @@ function hitEntry(e: ResolvedEntry, p: Pt, tol: Tol): Hit | null {
       return hitBoxShape(e, p, tol);
     case "text":
       return hitText(e, p, tol);
+    case "range":
+      return hitRectangle(e, p, tol) ?? hitRangeExtension(e, p, tol);
+    case "elliott":
+      return hitElliott(e, p, tol);
     default:
       return null;
   }
+}
+
+// Outside the anchored box only the lines grab, so an extended range does not
+// stop the chart from panning across the whole band.
+function hitRangeExtension(e: ResolvedEntry, p: Pt, tol: Tol): Hit | null {
+  const { x1, x2, y1, y2 } = e;
+  if (x1 === null || x2 === null || y1 === null || y2 === null) return null;
+  const beyondLeft = e.d.extendLeft && p.x < Math.min(x1, x2);
+  const beyondRight = e.d.extendRight && p.x > Math.max(x1, x2);
+  if (!beyondLeft && !beyondRight) return null;
+  const onLine = [y1, y2, (y1 + y2) / 2].some((y) => Math.abs(p.y - y) <= tol.line);
+  return onLine ? bodyHit(e) : null;
+}
+
+// Each pivot drags on its own; grabbing a leg moves the whole count.
+function hitElliott(e: ResolvedEntry, p: Pt, tol: Tol): Hit | null {
+  const pts = e.pts ?? [];
+  let previous: Pt | null = null;
+  let onLeg = false;
+  for (const [index, { x, y }] of pts.entries()) {
+    if (x === null || y === null) {
+      previous = null;
+      continue;
+    }
+    const pivot = { x, y };
+    if (dist(p, pivot) <= tol.handle) {
+      return { id: e.d.id, region: { kind: "vertex", index } };
+    }
+    if (previous && distToSegment(p, previous, pivot) <= tol.line) onLeg = true;
+    previous = pivot;
+  }
+  return onLeg ? bodyHit(e) : null;
 }
 
 function hitVertical(e: ResolvedEntry, p: Pt, tol: Tol): Hit | null {

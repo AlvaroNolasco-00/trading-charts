@@ -38,6 +38,8 @@ export interface ResolvedEntry {
   /** Third anchor (parallel channel offset line). */
   x3?: number | null;
   y3?: number | null;
+  /** Wave pivots resolved to pane pixels (Elliott). */
+  pts?: Array<{ x: number | null; y: number | null }>;
   state: EntryState;
 }
 
@@ -64,6 +66,7 @@ export type HitRegion =
       priceKey: PriceKey | null;
       cursor?: HitCursor;
     }
+  | { kind: "vertex"; index: number }
   | { kind: "body" };
 
 export interface Hit {

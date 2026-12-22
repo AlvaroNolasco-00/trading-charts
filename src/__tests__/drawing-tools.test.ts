@@ -158,3 +158,52 @@ describe("arrow marker", () => {
     expect(hitAt(arrowMarker(), 300, 150)?.region).toMatchObject({ kind: "point", priceKey: "price2" });
   });
 });
+
+describe("elliott wave count", () => {
+  const count: ResolvedEntry = {
+    d: { id: "ew-1", type: "elliott", pattern: "abc", price: 100, color: "#2196F3" },
+    x1: null,
+    y1: null,
+    x2: null,
+    y2: null,
+    pts: [
+      { x: 0, y: 200 },
+      { x: 100, y: 100 },
+      { x: 200, y: 160 },
+    ],
+    state: "selected",
+  };
+
+  it("drags a single pivot by its index", () => {
+    expect(hitAt(count, 100, 100)?.region).toEqual({ kind: "vertex", index: 1 });
+  });
+
+  it("grabs the whole count by a leg", () => {
+    expect(hitAt(count, 50, 150)?.region).toEqual({ kind: "body" });
+  });
+
+  it("misses away from every leg", () => {
+    expect(hitAt(count, 50, 100)).toBeNull();
+  });
+});
+
+describe("extended range", () => {
+  const range = (extendRight: boolean) => {
+    const base = rectangle();
+    return { ...base, d: { ...base.d, type: "range" as const, extendRight } };
+  };
+
+  it("grabs its lines past the anchored box", () => {
+    for (const y of [100, 150, 200]) {
+      expect(hitAt(range(true), 500, y)?.region).toEqual({ kind: "body" });
+    }
+  });
+
+  it("leaves the space between the extended lines free to pan", () => {
+    expect(hitAt(range(true), 500, 125)).toBeNull();
+  });
+
+  it("does not reach past the box unless extended", () => {
+    expect(hitAt(range(false), 500, 100)).toBeNull();
+  });
+});

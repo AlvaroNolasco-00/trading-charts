@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowDownToLine,
   ArrowUpToLine,
   Eye,
@@ -8,6 +9,7 @@ import {
   LockOpen,
   type LucideIcon,
   Minus,
+  Rows3,
   Square,
   Trash2,
   TrendingUp,
@@ -22,6 +24,8 @@ const TYPE_META: Record<string, { icon: LucideIcon; label: string }> = {
   fibonacci: { icon: Layers, label: "Fibonacci" },
   rectangle: { icon: Square, label: "Rectangle" },
   position: { icon: TrendingUp, label: "Position" },
+  range: { icon: Rows3, label: "Range" },
+  elliott: { icon: Activity, label: "Elliott" },
 };
 
 export interface ObjectTreePanelProps {
@@ -98,7 +102,8 @@ function ObjectTreeRow({
         <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: d.color }} />
         <Icon className="h-3 w-3 shrink-0 text-muted-foreground" />
         <span className="flex-1 truncate">
-          {meta.label} {d.price.toFixed(pipDigits)}
+          {meta.label}
+          {d.pattern && (d.pattern === "abc" ? " 0-ABC" : " 0-5")} {d.price.toFixed(pipDigits)}
           {tfOnly && <span className="ml-1 text-[9px] text-muted-foreground">({d.createdTf})</span>}
         </span>
       </button>

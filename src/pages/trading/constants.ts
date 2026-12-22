@@ -1,5 +1,7 @@
 // ── Trading Page Constants ────────────────────────────────────────────────────
 
+import type { ElliottPattern, WavePoint } from "../../lib/elliott.ts";
+
 export const TIMEFRAMES = ["1m", "5m", "15m", "30m", "1h", "4h", "1d", "1w"] as const;
 export type Timeframe = (typeof TIMEFRAMES)[number];
 
@@ -162,13 +164,25 @@ export type DrawingTool =
   | "position"
   | "long-position"
   | "short-position"
+  | "range"
+  | "elliott-impulse"
+  | "elliott-abc"
   | "measure";
 
 /** Stored drawing kinds (excludes placement-only aliases). */
-export type DrawingType = Exclude<
-  DrawingTool,
-  "none" | "ray" | "extended" | "long-position" | "short-position" | "measure"
->;
+export type DrawingType =
+  | Exclude<
+      DrawingTool,
+      | "none"
+      | "ray"
+      | "extended"
+      | "long-position"
+      | "short-position"
+      | "elliott-impulse"
+      | "elliott-abc"
+      | "measure"
+    >
+  | "elliott";
 
 export type DrawingLineStyle = "solid" | "dashed" | "dotted";
 
@@ -192,7 +206,11 @@ export interface DrawingLine {
   lineStyle?: DrawingLineStyle;
   /** Locked drawings can be selected but not moved or resized. */
   locked?: boolean;
-  /** Trendline only: extend the line to the pane edges. */
+  // ── Elliott wave count ──
+  pattern?: ElliottPattern;
+  /** Wave pivots, in order; `price`/`time` mirror the first one. */
+  points?: WavePoint[];
+  /** Trendline and range: extend to the pane edges. */
   extendLeft?: boolean;
   extendRight?: boolean;
   /** Hidden drawings stay in the object tree but don't render or hit-test. */

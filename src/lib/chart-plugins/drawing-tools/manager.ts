@@ -5,8 +5,9 @@ import type {
   DrawingType,
   MagnetMode,
 } from "../../../pages/trading/constants";
+import { ELLIOTT_LABELS, type ElliottPattern, withPoints } from "../../elliott.ts";
 import { DrawingsPrimitive } from "./drawings-primitive";
-import { dist, type Pt, snapAngle } from "./geometry";
+import { dist, offsetCopy, type Pt, snapAngle } from "./geometry";
 import { hitTest } from "./hit-test";
 import { makeResolveCtx, type ResolveCtx, resolveEntry, timeToX, xToTime } from "./resolve";
 import type { DataPoint, DrawingCallbacks, Hit, ResolvedEntry } from "./types";
@@ -70,6 +71,12 @@ function evtFromTouch(e: TouchEvent): TakeoverEvt {
   };
 }
 
+/** The wave count a tool places, or null for every other tool. */
+function wavePattern(tool: DrawingTool): ElliottPattern | null {
+  if (tool === "elliott-impulse") return "impulse";
+  return tool === "elliott-abc" ? "abc" : null;
+}
+
 /** Drop undefined-valued keys so a style default never overwrites with undefined. */
 function definedOnly<T extends object>(obj: T): Partial<T> {
   const out: Partial<T> = {};
@@ -103,6 +110,9 @@ interface DragState {
 
 interface PlacingState {
   p1: DataPoint;
+  /** Pivots clicked so far (multi-point tools only). */
+  points?: DataPoint[];
+  /** Pixel position of the latest click. */
   startX: number;
   startY: number;
 }
@@ -124,7 +134,7 @@ export interface DrawingToolsManagerOptions {
  * TradingView-style interaction layer for chart drawings.
  *
  * Placement: arm a tool, then click-move-click or press-drag-release with a
- * live preview. Editing: hover highlights, drag anchors or bodies (Shift =
+ * live preview (Elliott counts take one click per pivot). Editing: hover highlights, drag anchors or bodies (Shift =
  * 45° snap, magnet = OHLC snap), shift-click multi-selects and body drags
  * move the whole group, Delete removes the selection, Escape cancels. Touch
  * gets scaled hit targets, drag support, and long-press for settings.
@@ -294,7 +304,10 @@ export class DrawingToolsManager {
   // (the measure gesture keeps its fixed look).
   private makeNew(tool: DrawingTool, p1: DataPoint, p2: DataPoint): DrawingLine {
     const d = this.buildNew(tool, p1, p2);
-    if (tool === "measure") return d;
+    return tool === "measure" ? d : this.withStyleDefaults(d);
+  }
+
+  private withStyleDefaults(d: DrawingLine): DrawingLine {
     const def = this.styleDefaults[d.type];
     return def ? { ...d, ...definedOnly(def) } : d;
   }
@@ -323,6 +336,19 @@ export class DrawingToolsManager {
     if (tool === "text") return { ...two, type: "text", text: "Text" };
     if (tool === "arrowmarker") return { ...two, type: "arrowmarker", color: "#4caf50" };
     return { ...two, type: tool as DrawingType };
+  }
+
+  private makeWave(pattern: ElliottPattern, points: DataPoint[]): DrawingLine {
+    return this.withStyleDefaults({
+      id: crypto.randomUUID(),
+      type: "elliott",
+      pattern,
+      points,
+      color: pattern === "impulse" ? "#2196F3" : "#ff9800",
+      createdTf: this.timeframe,
+      price: points[0]!.price,
+      time: points[0]!.time,
+    });
   }
 
   // Position tool: entry = first anchor price; the drag's release price becomes
@@ -562,21 +588,11 @@ export class DrawingToolsManager {
   private pasteClipboard(): void {
     if (this.clipboard.length === 0) return;
     const dt = this.intervalSec * 3; // paste a few bars to the right
-    const created = this.clipboard.map((d) => this.offsetCopy(d, dt));
+    const created = this.clipboard.map((d) => offsetCopy(d, dt));
     this.drawings = [...this.drawings, ...created];
     this.primitive.setDrawings(this.drawings);
     for (const d of created) this.cb.onAdd({ ...d });
     this.select(created.map((c) => c.id));
-  }
-
-  private offsetCopy(d: DrawingLine, dt: number): DrawingLine {
-    return {
-      ...d,
-      id: crypto.randomUUID(),
-      time: d.time != null ? d.time + dt : undefined,
-      time2: d.time2 != null ? d.time2 + dt : undefined,
-      time3: d.time3 != null ? d.time3 + dt : undefined,
-    };
   }
 
   private nudgeSelected(dx: number, dy: number): void {
@@ -620,12 +636,31 @@ export class DrawingToolsManager {
       this.commitDrawing(this.makeNew(this.tool, pt, pt));
       return;
     }
+    const pattern = wavePattern(this.tool);
+    if (pattern) {
+      this.addWavePoint(pattern, pt, pos);
+      return;
+    }
     if (this.placing) {
       this.commitPlacement(this.placing.p1, pt);
       return;
     }
     this.placing = { p1: pt, startX: pos.x, startY: pos.y };
     this.primitive.setPreview(this.makeNew(this.tool, pt, pt));
+  }
+
+  // One click per pivot; the count is saved once the last one lands.
+  private addWavePoint(pattern: ElliottPattern, pt: DataPoint, pos: Pt): void {
+    const last = this.placing;
+    // A double click or a shaky tap must not stack two pivots on one spot.
+    if (last && dist(pos, { x: last.startX, y: last.startY }) < DRAG_COMMIT_THRESHOLD_PX) return;
+    const points = [...(last?.points ?? []), pt];
+    if (points.length === ELLIOTT_LABELS[pattern].length) {
+      this.commitDrawing(this.makeWave(pattern, points));
+      return;
+    }
+    this.placing = { p1: points[0]!, points, startX: pos.x, startY: pos.y };
+    this.primitive.setPreview(this.makeWave(pattern, points));
   }
 
   // Branches the measure tool (a throwaway readout) away from the persist path.
@@ -664,11 +699,19 @@ export class DrawingToolsManager {
   private placingMove(pos: Pt, shiftKey: boolean): void {
     const pt = this.pointFor(pos, shiftKey, this.placementAnchorPx());
     if (!pt || !this.placing) return;
-    this.primitive.setPreview(this.makeNew(this.tool, this.placing.p1, pt));
+    const { p1, points } = this.placing;
+    const pattern = wavePattern(this.tool);
+    this.primitive.setPreview(
+      pattern && points
+        ? this.makeWave(pattern, [...points, pt])
+        : this.makeNew(this.tool, p1, pt),
+    );
   }
 
   private maybeCommitPlacement(pos: Pt | null, shiftKey: boolean): void {
     const placing = this.placing!;
+    // Multi-point tools place on press only; releasing never commits them.
+    if (placing.points) return;
     if (!pos || dist(pos, { x: placing.startX, y: placing.startY }) < DRAG_COMMIT_THRESHOLD_PX) {
       return;
     }
@@ -783,6 +826,9 @@ export class DrawingToolsManager {
   }
 
   private dragPoint(drag: DragState, pos: Pt, shiftKey: boolean): DrawingLine | null {
+    if (drag.hit.region.kind === "vertex") {
+      return this.dragVertex(drag.origin, drag.hit.region.index, pos);
+    }
     if (drag.hit.region.kind !== "point") return null;
     const pt = this.pointFor(pos, shiftKey, this.dragAnchorPx(drag));
     if (!pt) return null;
@@ -791,6 +837,31 @@ export class DrawingToolsManager {
     if (timeKey) updated[timeKey] = pt.time;
     if (priceKey) updated[priceKey] = pt.price;
     return updated;
+  }
+
+  private dragVertex(origin: DrawingLine, index: number, pos: Pt): DrawingLine | null {
+    const pt = this.pointFor(pos, false, null);
+    if (!pt || !origin.points) return null;
+    return withPoints(
+      origin,
+      origin.points.map((p, i) => (i === index ? pt : p)),
+    );
+  }
+
+  // Body-drag a wave count: move every pivot together.
+  private shiftWave(
+    origin: DrawingLine,
+    entry: ResolvedEntry,
+    dx: number,
+    dy: number,
+  ): DrawingLine | null {
+    const points: DataPoint[] = [];
+    for (const { x, y } of entry.pts ?? []) {
+      const p = this.shiftPoint(x, y, dx, dy);
+      if (!p) return null;
+      points.push(p);
+    }
+    return points.length > 0 ? withPoints(origin, points) : null;
   }
 
   /** Move a whole drawing by a pixel delta (body / group drag). */
@@ -811,6 +882,7 @@ export class DrawingToolsManager {
     }
     if (origin.type === "position") return this.shiftPosition(origin, entry, dx, dy);
     if (origin.type === "channel") return this.shiftChannel(origin, entry, dx, dy);
+    if (origin.type === "elliott") return this.shiftWave(origin, entry, dx, dy);
     const p1 = this.shiftPoint(entry.x1, entry.y1, dx, dy);
     const p2 = this.shiftPoint(entry.x2, entry.y2, dx, dy);
     if (!p1 || !p2) return null;
@@ -908,6 +980,10 @@ export class DrawingToolsManager {
   private anchorPoints(e: ResolvedEntry): Array<{ x: number; y: number } & DataPoint> {
     const d = e.d;
     const out: Array<{ x: number; y: number } & DataPoint> = [];
+    e.pts?.forEach(({ x, y }, i) => {
+      const point = d.points?.[i];
+      if (x != null && y != null && point) out.push({ x, y, ...point });
+    });
     if (e.x1 != null && e.y1 != null && d.time != null) {
       out.push({ x: e.x1, y: e.y1, time: d.time, price: d.price });
     }

@@ -14,6 +14,7 @@ import {
 import { useState } from "react";
 import { useDragOffset } from "../../hooks/useDragOffset.ts";
 import { FIB_EXT_LEVELS, FIB_LEVELS } from "../../lib/chart-plugins/drawing-tools/resolve.ts";
+import { ELLIOTT_LABELS, withPoints } from "../../lib/elliott.ts";
 import { cn } from "../../lib/utils.ts";
 import {
   DRAWING_COLORS,
@@ -251,7 +252,7 @@ function ExtendToggles({
   );
 }
 
-const FILLABLE = new Set(["rectangle", "ellipse", "triangle", "channel"]);
+const FILLABLE = new Set(["rectangle", "ellipse", "triangle", "channel", "range"]);
 
 function FillControls({
   drawing,
@@ -376,6 +377,29 @@ function CoordinateInputs({
   patch: (p: Partial<DrawingLine>) => void;
 }) {
   const isPos = drawing.type === "position";
+  const { points, pattern = "impulse" } = drawing;
+  if (points) {
+    return (
+      <>
+        {points.map((point, i) => (
+          <NumRow
+            // Pivots are positional and never reorder.
+            key={ELLIOTT_LABELS[pattern][i]}
+            label={`Point ${ELLIOTT_LABELS[pattern][i]}`}
+            value={point.price}
+            onChange={(price) =>
+              patch(
+                withPoints(
+                  drawing,
+                  points.map((p, j) => (j === i ? { ...p, price } : p)),
+                ),
+              )
+            }
+          />
+        ))}
+      </>
+    );
+  }
   return (
     <>
       <NumRow
@@ -569,7 +593,9 @@ function LineStyleSection({
           </SettingsRow>
         </>
       )}
-      {drawing.type === "trendline" && <ExtendToggles drawing={drawing} patch={patch} />}
+      {(drawing.type === "trendline" || drawing.type === "range") && (
+        <ExtendToggles drawing={drawing} patch={patch} />
+      )}
       {(drawing.type === "trendline" || drawing.type === "arrow") && (
         <ArrowheadToggles drawing={drawing} patch={patch} />
       )}
