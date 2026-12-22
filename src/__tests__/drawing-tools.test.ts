@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hitTest } from "@/lib/chart-plugins/drawing-tools/hit-test";
+import { renderEntry } from "@/lib/chart-plugins/drawing-tools/renderers";
 import type { ResolvedEntry } from "@/lib/chart-plugins/drawing-tools/types";
 import type { DrawingLine } from "@/pages/trading/constants";
 
@@ -205,5 +206,39 @@ describe("extended range", () => {
 
   it("does not reach past the box unless extended", () => {
     expect(hitAt(range(false), 500, 100)).toBeNull();
+  });
+});
+
+describe("rectangle fill", () => {
+  function fillOf(overrides: Partial<DrawingLine>): string {
+    let filled = "";
+    const context = {
+      fillStyle: "",
+      strokeStyle: "",
+      lineWidth: 0,
+      save() {},
+      restore() {},
+      strokeRect() {},
+      setLineDash() {},
+      fillRect() {
+        filled = this.fillStyle;
+      },
+    };
+    const scope = { context, horizontalPixelRatio: 1, verticalPixelRatio: 1 };
+    const entry = rectangle({ state: "normal" });
+    renderEntry(
+      scope as unknown as Parameters<typeof renderEntry>[0],
+      { ...entry, d: { ...entry.d, ...overrides } },
+      { accountEquity: 0, priceFormat: String },
+    );
+    return filled;
+  }
+
+  it("defaults to the line color", () => {
+    expect(fillOf({})).toBe("rgba(33, 150, 243, 0.14)");
+  });
+
+  it("uses the chosen fill color and opacity", () => {
+    expect(fillOf({ fillColor: "#ff0000", fillOpacity: 0.5 })).toBe("rgba(255, 0, 0, 0.5)");
   });
 });
