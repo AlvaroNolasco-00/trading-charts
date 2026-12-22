@@ -34,6 +34,8 @@ export interface PluginBuildCtx {
   getVolumeSeries?: () => ISeriesApi<"Histogram"> | null;
   /** Volume profile from fixed bars instead of the visible range (render service). */
   volumeProfileSource?: FixedProfileSource | null;
+  /** First bar of the charted instrument (seconds) when older bars are borrowed (see Candle.source). */
+  historySourceTime?: number;
 }
 
 const EQUITY_CATEGORY = /stock|equit|share|etf|index|indices/i;
@@ -60,9 +62,10 @@ export const PLUGIN_FACTORIES: Record<string, (ctx: PluginBuildCtx) => ISeriesPr
   bands: () => new BandsIndicator(),
   tooltip: () => new TooltipPrimitive({}),
   "delta-tooltip": () => new DeltaTooltipPrimitive({}),
-  "volume-profile": ({ getVolumeSeries, volumeProfileSource }) =>
+  "volume-profile": ({ getVolumeSeries, volumeProfileSource, historySourceTime }) =>
     new VisibleRangeVolumeProfile(getVolumeSeries ?? (() => null), {
       fixedSource: volumeProfileSource ?? null,
+      sourceBoundary: historySourceTime ?? null,
     }),
 };
 

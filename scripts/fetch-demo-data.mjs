@@ -33,6 +33,7 @@ const SYMBOLS = {
   DOTUSD: "DOTUSDT",
   LTCUSD: "LTCUSDT",
   QNTUSD: "QNTUSDT",
+  PAXGUSD: "PAXGUSDT",
 };
 
 // Display symbol -> Binance USDⓈ-M perpetual. Gold, US index ETFs and US stocks

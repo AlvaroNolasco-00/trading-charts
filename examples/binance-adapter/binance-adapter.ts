@@ -58,10 +58,10 @@ const SYMBOL_MAP: Record<
     market?: BinanceMarket;
     category?: string;
     /**
-     * Where bars from before `pair` was listed come from: a spot pair, or the
-     * daily file that `pnpm run fetch:history` saves for this symbol.
+     * Set when bars from before `pair` was listed come from the daily file that
+     * `pnpm run fetch:history` saves for this symbol.
      */
-    olderHistory?: { label: string } & ({ pair: string } | { file: true });
+    olderHistory?: { label: string; file: true };
   }
 > = {
   BTCUSD: { pair: "BTCUSDT", label: "Bitcoin", tickSize: 0.01 },
@@ -80,10 +80,10 @@ const SYMBOL_MAP: Record<
     tickSize: 0.01,
     market: "futures",
     category: "COMMODITIES",
-    // The perpetual was listed in December 2025; PAX Gold (one token, one troy
-    // ounce) has traded on spot since August 2020.
-    olderHistory: { pair: "PAXGUSDT", label: "PAXG" },
   },
+  // One token is one troy ounce. On spot since August 2020, while the gold
+  // perpetual above was only listed in December 2025.
+  PAXGUSD: { pair: "PAXGUSDT", label: "PAX Gold", tickSize: 0.01, category: "COMMODITIES" },
   SPY: {
     pair: "SPYUSDT",
     label: "S&P 500 ETF",
@@ -223,17 +223,6 @@ export function olderHistoryRequest(
   return { ...request, limit: wanted, toMs: endMs };
 }
 
-function spotKlineUrl(pair: string, request: CandleRequest & { limit: number; toMs: number }): string {
-  const params = new URLSearchParams({
-    symbol: pair,
-    interval: request.timeframe,
-    limit: String(request.limit),
-    endTime: String(Math.floor(request.toMs) - 1),
-  });
-  if (request.fromMs != null) params.set("startTime", String(Math.floor(request.fromMs)));
-  return `${ENDPOINTS.spot.rest}/klines?${params.toString()}`;
-}
-
 /** One day in a `public/history` file: time (s, 00:00 UTC), OHLC, volume. */
 export type DailyRow = [number, number, number, number, number, number];
 
@@ -360,10 +349,7 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
           publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
         }
       : undefined);
-  const hasStocks = names.some((name) => {
-    const older = SYMBOL_MAP[name]?.olderHistory;
-    return older !== undefined && "file" in older;
-  });
+  const hasStocks = names.some((name) => SYMBOL_MAP[name]?.olderHistory !== undefined);
   const database = databaseConfig && hasStocks ? createSupabaseHistory(databaseConfig, doFetch) : undefined;
   const historyLogin: HistoryLogin | undefined = database && {
     isSignedIn: database.isSignedIn,
@@ -726,9 +712,6 @@ function createMarketFeed(
   };
 
   const fetchOlder = async (request: CandleRequest & { limit: number; toMs: number }): Promise<Candle[]> => {
-    const older = SYMBOL_MAP[request.symbol]?.olderHistory;
-    if (!older) return [];
-    if ("pair" in older) return fetchKlines(spotKlineUrl(older.pair, request));
     const days = await loadHistoryFile(request.symbol);
     if (days.length === 0) return database?.load(request.symbol, request.timeframe, request) ?? [];
     const bars = request.timeframe === "1w" ? dailyToWeekly(days) : days;
