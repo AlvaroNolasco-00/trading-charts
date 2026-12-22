@@ -14,6 +14,8 @@ major version is `0`, minor releases may contain breaking changes.
   where they end. Adapters can do the same for any instrument through the new optional `Candle.source`.
 - **Longer stock history on the Binance adapter.** `pnpm run fetch:history` downloads the daily bars of SPY, QQQ,
   NVDA, GOOGL, EBAY and MELI from before Binance listed them, for the daily and weekly charts.
+- **Stock history on hosted builds.** Without the downloaded files, a user's own free Alpha Vantage key, entered at
+  the bottom of the symbol list, extends the weekly stock charts.
 - **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
 - **New instruments:** eBay (EBAY), MercadoLibre (MELI) and Anthropic (ANT), from Binance TradFi perpetuals.
 - **Hyperliquid broker.** `createHyperliquidAdapter()` composes live market data (including HIP-3 markets),

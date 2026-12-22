@@ -53,7 +53,9 @@ where they end. Prices are not adjusted, so expect a small step there.
 
 Stocks and ETFs use `olderHistory: { file: true }` instead: daily bars that
 `pnpm run fetch:history` saves to `public/history`, grouped into weeks for `1w`.
-Without the file, the chart shows only Binance's own bars.
+Without the file, `1w` can come from Alpha Vantage with the user's own key
+(`alpha-vantage.ts`, offered to the UI as `marketData.historyKey`); otherwise the
+chart shows only Binance's own bars.
 
 ## Verify your own adapter
 

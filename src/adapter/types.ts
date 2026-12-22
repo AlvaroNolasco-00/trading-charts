@@ -58,7 +58,21 @@ export type MarketEvent =
       timestamp: number;
     };
 
+/** A personal API key that unlocks longer history, kept on this device only. */
+export interface HistoryKey {
+  /** Who issues the key, shown to the user. */
+  provider: string;
+  signupUrl: string;
+  /** Whether a key is saved. */
+  isSet(): Promise<boolean>;
+  /** Check and save a key; an empty string removes it. Rejects if unusable. */
+  set(key: string): Promise<void>;
+}
+
 export interface MarketDataSource {
+  /** Present when a user-supplied key can extend this source's history. */
+  historyKey?: HistoryKey;
+
   /** Instruments the terminal may chart and trade. */
   getSymbols(): Promise<Symbol[]>;
 

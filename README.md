@@ -803,6 +803,12 @@ bundled, so download your own copy, and again after a stock split:
 pnpm run fetch:history
 ```
 
+Where those files are not available, such as the hosted demo, open the symbol
+list, choose **Longer stock history** and paste a free
+[Alpha Vantage key](https://www.alphavantage.co/support/#api-key). This extends
+the weekly chart only. The key stays in that browser. A production build must
+also allow `https://www.alphavantage.co` in `VITE_CSP_EXTRA_CONNECT`.
+
 To add an instrument:
 
 1. Add a `Symbol` entry (name, tick size, contract size, etc.).
