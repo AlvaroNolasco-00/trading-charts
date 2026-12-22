@@ -46,11 +46,14 @@ jobs:
         env:
           BASE_PATH: /${{ github.event.repository.name }}/
           VITE_ADAPTER: live
+          # Repository variables, not secrets: both end up in the public bundle.
+          VITE_SUPABASE_URL: ${{ vars.SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.SUPABASE_PUBLISHABLE_KEY }}
           VITE_CSP_EXTRA_CONNECT: >-
             https://api.binance.com wss://stream.binance.com:9443
             https://fapi.binance.com wss://fstream.binance.com
             https://www.binance.com
-            https://www.alphavantage.co
+            ${{ vars.SUPABASE_URL }}
 
       - uses: actions/configure-pages@v5
 
