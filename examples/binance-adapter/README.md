@@ -53,9 +53,20 @@ where they end. Prices are not adjusted, so expect a small step there.
 
 Stocks and ETFs use `olderHistory: { file: true }` instead: daily bars that
 `pnpm run fetch:history` saves to `public/history`, grouped into weeks for `1w`.
-Without the file, `1w` can come from Alpha Vantage with the user's own key
-(`alpha-vantage.ts`, offered to the UI as `marketData.historyKey`); otherwise the
-chart shows only Binance's own bars.
+Without the file, the bars can come from your own database; otherwise the chart
+shows only Binance's own bars.
+
+### History from your own database
+
+`supabase-history.ts` reads a Supabase project, offered to the UI as
+`marketData.historyLogin`. It expects:
+
+- A `velas` table with `fuente`, `simbolo`, `tf` (`1d`, `1w`), `ts`, `o`, `h`,
+  `l`, `c`, `v`. Rows are read where `fuente = 'yahoo'`.
+- A `duenos` table with `user_id`, listing who may read.
+- Row-level security on both: a user sees their own `duenos` row, and `velas`
+  only if they have one. **Without it the data is public**, because the
+  publishable key ships in the app.
 
 ## Verify your own adapter
 

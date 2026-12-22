@@ -52,7 +52,7 @@ import {
   type IndicatorType,
 } from "../../lib/indicators.ts";
 import { groupSymbols } from "../../lib/symbol-groups.ts";
-import { HistoryKeyRow } from "./HistoryKeyRow.tsx";
+import { HistoryLoginRow } from "./HistoryLoginRow.tsx";
 import { cn } from "../../lib/utils.ts";
 import {
   type DrawingLine,
@@ -443,7 +443,7 @@ export function SymbolPicker({
                   ))
                 )}
               </div>
-              <HistoryKeyRow />
+              <HistoryLoginRow />
             </div>
           </div>
 
@@ -484,7 +484,7 @@ export function SymbolPicker({
                 </section>
               ))}
             </div>
-            <HistoryKeyRow />
+            <HistoryLoginRow />
           </div>
         </>
       )}
