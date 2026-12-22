@@ -1,13 +1,21 @@
 import type {
   CandleRequest,
   ConnectionState,
+  HistoryKey,
   MarketDataSource,
   MarketEvent,
   OpenChartsAdapter,
   Quote,
   Unsubscribe,
 } from "../../src/adapter/types.ts";
+import { safeStorage } from "../../src/lib/safe-storage.ts";
 import type { Candle, Symbol } from "../../src/services/schemas.ts";
+import {
+  ALPHA_VANTAGE_SIGNUP_URL,
+  alphaVantageUrl,
+  parseAlphaVantageWeekly,
+  type AlphaVantageWeek,
+} from "./alpha-vantage.ts";
 
 /**
  * A live market-data adapter for Binance's public API.
@@ -329,6 +337,72 @@ function symbolSpec(name: string): Symbol {
   } as Symbol;
 }
 
+export const HISTORY_KEY_STORAGE = "oc-alphavantage-key";
+/** Older history only changes when a stock splits, and the free quota is small. */
+const REMOTE_HISTORY_TTL_MS = 7 * 86_400_000;
+
+/**
+ * Weekly stock history fetched with the visitor's own key, for hosts without the
+ * downloaded files. Kept in storage so each symbol costs one request a week.
+ */
+function createRemoteHistory(names: string[], doFetch: typeof fetch) {
+  const pending = new Map<string, Promise<Candle[]>>();
+  const cacheKey = (symbol: string) => `oc-history-${symbol}`;
+  const savedKey = () => safeStorage.getItem(HISTORY_KEY_STORAGE) ?? "";
+
+  const download = async (symbol: string, key: string): Promise<Candle[]> => {
+    const response = await doFetch(alphaVantageUrl(symbol, key), { signal: AbortSignal.timeout(15_000) });
+    const body = response.ok
+      ? ((await response.json()) as { "Weekly Adjusted Time Series"?: Record<string, AlphaVantageWeek> })
+      : {};
+    const series = body["Weekly Adjusted Time Series"];
+    // Their own message is not passed on: it can quote the key.
+    if (!series) throw new Error("Alpha Vantage sent no history: check the key, or the daily limit is used up.");
+    const candles = dailyToWeekly(parseAlphaVantageWeekly(series));
+    safeStorage.setJSON(cacheKey(symbol), { at: Date.now(), candles });
+    return candles;
+  };
+
+  const load = (symbol: string): Promise<Candle[]> => {
+    const cached = safeStorage.getJSON<{ at: number; candles: Candle[] } | null>(cacheKey(symbol), null);
+    if (cached && Date.now() - cached.at < REMOTE_HISTORY_TTL_MS) return Promise.resolve(cached.candles);
+    const key = savedKey();
+    if (!key) return Promise.resolve(cached?.candles ?? []);
+    let request = pending.get(symbol);
+    if (!request) {
+      request = download(symbol, key).finally(() => pending.delete(symbol));
+      pending.set(symbol, request);
+    }
+    return request;
+  };
+
+  /** Null when no listed symbol has stock history, so there is nothing to unlock. */
+  const probe = names.find((name) => {
+    const older = SYMBOL_MAP[name]?.olderHistory;
+    return older !== undefined && "file" in older;
+  });
+  const historyKey: HistoryKey | undefined = probe
+    ? {
+        provider: "Alpha Vantage",
+        signupUrl: ALPHA_VANTAGE_SIGNUP_URL,
+        isSet: () => Promise.resolve(savedKey() !== ""),
+        set: async (value) => {
+          const key = value.trim();
+          if (!key) {
+            safeStorage.removeItem(HISTORY_KEY_STORAGE);
+            return;
+          }
+          await download(probe, key);
+          if (!safeStorage.setItem(HISTORY_KEY_STORAGE, key)) {
+            throw new Error("This browser would not save the key.");
+          }
+        },
+      }
+    : undefined;
+
+  return { load, historyKey };
+}
+
 export interface BinanceOptions {
   /** Restrict to a subset of the symbols above. */
   symbols?: string[];
@@ -347,14 +421,18 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
 
   const historyBaseUrl = options.historyBaseUrl ?? `${import.meta.env.BASE_URL}history`;
 
+  const remoteHistory = createRemoteHistory(names, doFetch);
+
   const createFeed = (market: BinanceMarket, marketNames: string[]) =>
     market === "alpha"
       ? createAlphaFeed(marketNames, doFetch)
-      : createMarketFeed(marketNames, market, doFetch, SocketImpl, historyBaseUrl);
+      : createMarketFeed(marketNames, market, doFetch, SocketImpl, historyBaseUrl, remoteHistory.load);
 
   const markets = [...new Set(names.map(marketOf))];
   // One market only: a single feed, no merging needed.
-  if (markets.length <= 1) return createFeed(markets[0] ?? "spot", names);
+  if (markets.length <= 1) {
+    return { ...createFeed(markets[0] ?? "spot", names), historyKey: remoteHistory.historyKey };
+  }
 
   const feeds = new Map(
     markets.map((market) => [market, createFeed(market, names.filter((s) => marketOf(s) === market))]),
@@ -387,6 +465,7 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
   for (const feed of all) feed.onConnectionChange?.(onFeedState);
 
   return {
+    historyKey: remoteHistory.historyKey,
     getSymbols: () => Promise.resolve(names.map(symbolSpec)),
     getCandles: (request) =>
       feeds.get(marketOf(request.symbol))?.getCandles(request) ?? Promise.resolve([]),
@@ -534,6 +613,7 @@ function createMarketFeed(
   doFetch: typeof fetch,
   SocketImpl: typeof WebSocket,
   historyBaseUrl: string,
+  loadRemoteWeekly: (symbol: string) => Promise<Candle[]>,
 ): MarketDataSource {
 
   const handlers = new Set<(event: MarketEvent) => void>();
@@ -684,7 +764,7 @@ function createMarketFeed(
       // A dev server answers a missing file with index.html and a 200.
       const isJson = response.headers.get("content-type")?.includes("json");
       if (response.status === 404 || (response.ok && !isJson)) {
-        console.info(`[binance] no older history for ${symbol}; run \`pnpm run fetch:history\``);
+        console.info(`[binance] no history file for ${symbol}; see \`pnpm run fetch:history\``);
         return [];
       }
       if (!response.ok) throw new Error(`History file failed: ${response.status}`);
@@ -702,7 +782,8 @@ function createMarketFeed(
     if (!older) return [];
     if ("pair" in older) return fetchKlines(spotKlineUrl(older.pair, request));
     const days = await loadHistoryFile(request.symbol);
-    const bars = request.timeframe === "1w" ? dailyToWeekly(days) : days;
+    let bars = request.timeframe === "1w" ? dailyToWeekly(days) : days;
+    if (days.length === 0 && request.timeframe === "1w") bars = await loadRemoteWeekly(request.symbol);
     const fromMs = request.fromMs ?? 0;
     return bars
       .filter((c) => c.time * 1000 >= fromMs && c.time * 1000 < request.toMs)

@@ -190,6 +190,9 @@ export const api = {
   // ── Market data ──
   getSymbols: async (): Promise<Symbol[]> => getAdapter().marketData.getSymbols(),
 
+  /** Null unless the data source accepts a user's key for longer history. */
+  getHistoryKey: () => getAdapter().marketData.historyKey ?? null,
+
   getCandles: async (
     symbol: string,
     timeframe: string,
