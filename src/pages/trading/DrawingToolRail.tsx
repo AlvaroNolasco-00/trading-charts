@@ -1,4 +1,5 @@
 import {
+  Activity,
   ArrowDownRight,
   ArrowBigRight,
   ArrowRight,
@@ -15,12 +16,14 @@ import {
   MoveUpRight,
   MoveVertical,
   PenTool,
+  Rows3,
   Ruler,
   Spline,
   Square,
   TrendingUp,
   Triangle,
   Type,
+  Waypoints,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { useDragOffset } from "../../hooks/useDragOffset.ts";
@@ -65,10 +68,20 @@ const GROUPS: ToolGroup[] = [
     ],
   },
   {
+    id: "elliott",
+    icon: Activity,
+    label: "Elliott Waves",
+    tools: [
+      { tool: "elliott-impulse", icon: Activity, label: "Elliott Impulse (0-5)" },
+      { tool: "elliott-abc", icon: Waypoints, label: "Elliott Correction (0-ABC)" },
+    ],
+  },
+  {
     id: "shapes",
     icon: Square,
     label: "Shapes",
     tools: [
+      { tool: "range", icon: Rows3, label: "Range" },
       { tool: "rectangle", icon: Square, label: "Rectangle" },
       { tool: "ellipse", icon: Circle, label: "Ellipse" },
       { tool: "triangle", icon: Triangle, label: "Triangle" },
@@ -134,7 +147,7 @@ function RailGroup({
     <div className="relative">
       <RailButton icon={Icon} title={group.label} active={Boolean(activeMeta)} onClick={onToggle} />
       {open && (
-        <div className="absolute left-full top-0 ml-1 z-30 min-w-[180px] rounded-md bg-card border border-border shadow-xl py-1">
+        <div className="absolute left-full top-0 ml-1 z-30 min-w-[180px] whitespace-nowrap rounded-md bg-card border border-border shadow-xl py-1">
           {group.tools.map((t) => (
             <button
               key={t.tool}

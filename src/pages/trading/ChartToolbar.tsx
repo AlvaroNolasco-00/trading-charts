@@ -28,6 +28,7 @@ import {
   Newspaper,
   Pencil,
   Repeat,
+  Rows3,
   Ruler,
   Search,
   SlidersHorizontal,
@@ -38,6 +39,7 @@ import {
   TrendingUp,
   Triangle,
   Type,
+  Waypoints,
   X,
 } from "lucide-react";
 import { type RefObject, useEffect, useRef, useState } from "react";
@@ -772,6 +774,9 @@ const DRAWING_TOOLS = [
   { tool: "arrow" as const, icon: ArrowRight, label: "Arrow", shortcut: "" },
   { tool: "arrowmarker" as const, icon: ArrowBigRight, label: "Arrow Marker", shortcut: "" },
   { tool: "triangle" as const, icon: Triangle, label: "Triangle", shortcut: "" },
+  { tool: "range" as const, icon: Rows3, label: "Range", shortcut: "" },
+  { tool: "elliott-impulse" as const, icon: Activity, label: "Elliott 0-5", shortcut: "" },
+  { tool: "elliott-abc" as const, icon: Waypoints, label: "Elliott 0-ABC", shortcut: "" },
   { tool: "text" as const, icon: Type, label: "Text", shortcut: "" },
   { tool: "long-position" as const, icon: ArrowUpRight, label: "Long Position", shortcut: "" },
   { tool: "short-position" as const, icon: ArrowDownRight, label: "Short Position", shortcut: "" },
@@ -865,7 +870,7 @@ function DrawingToolsDropdown({
       </button>
 
       {open && (
-        <div className="absolute top-full left-0 z-50 mt-1 bg-card border border-border rounded-lg shadow-xl py-1 min-w-[190px]">
+        <div className="absolute top-full left-0 z-50 mt-1 max-h-[70vh] overflow-y-auto bg-card border border-border rounded-lg shadow-xl py-1 min-w-[190px]">
           {DRAWING_TOOLS.map(({ tool, icon: Icon, label, shortcut }) => (
             <button
               key={tool}

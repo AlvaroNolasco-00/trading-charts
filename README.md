@@ -95,8 +95,13 @@ toolbar and removable individually or in bulk from the chart context menu.
 ### ✏️ Drawing tools
 - Draggable, hideable tool rail grouped into **Lines** (trend line, ray, extended
   line, horizontal, vertical, parallel channel), **Fibonacci** (retracement,
-  extension), **Shapes** (rectangle, ellipse, triangle, arrow), **Trade**
-  (long position, short position, measure) and **Text**.
+  extension), **Elliott Waves** (impulse 0-5, correction 0-A-B-C), **Shapes**
+  (range, rectangle, ellipse, triangle, arrow), **Trade** (long position, short
+  position, measure) and **Text**.
+- Elliott counts take one click per pivot, label each wave with its Fibonacci
+  ratio and flag broken impulse rules (wave 2 past the start, wave 3 shortest,
+  wave 4 overlapping wave 1). Ranges show ceiling, floor, midline, height % and
+  bar count, and can extend to either edge.
 - Position tools show risk, R:R and position size against live account equity;
   trend lines show Δprice / Δ% / bar count while being drawn or selected.
 - Per-object styling (color, width, line style, labels) with a TradingView-style

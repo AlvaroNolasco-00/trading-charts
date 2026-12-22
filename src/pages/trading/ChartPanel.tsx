@@ -38,6 +38,7 @@ import {
   detectCrossings,
   playAlertBeep,
 } from "../../lib/chart-plugins/drawing-tools/line-alerts.ts";
+import { offsetCopy } from "../../lib/chart-plugins/drawing-tools/geometry.ts";
 import { DrawingToolsManager } from "../../lib/chart-plugins/drawing-tools/manager.ts";
 import type { IndicatorType } from "../../lib/indicators.ts";
 import { cn } from "../../lib/utils.ts";
@@ -1222,12 +1223,7 @@ export function ChartPanel({
     const d = selectedDrawing;
     if (!d) return;
     const offsetSec = ((TF_INTERVAL_MS[timeframe] ?? 60_000) / 1000) * 5;
-    onAddDrawing({
-      ...d,
-      id: crypto.randomUUID(),
-      time: d.time != null ? d.time + offsetSec : undefined,
-      time2: d.time2 != null ? d.time2 + offsetSec : undefined,
-    });
+    onAddDrawing(offsetCopy(d, offsetSec));
   }, [selectedDrawing, timeframe, onAddDrawing]);
 
   // Z-order: bring to front = above the current max, send to back = below min.

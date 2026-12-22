@@ -1,5 +1,6 @@
 import type { BitmapCoordinatesRenderingScope } from "fancy-canvas";
 import type { DrawingLine, DrawingLineStyle } from "../../../pages/trading/constants";
+import { ELLIOTT_LABELS, elliottRatios, elliottViolations } from "../../elliott.ts";
 import { arrowMarkerPolygon } from "./geometry";
 import type { DrawCtxInfo, ResolvedEntry, ResolvedFibLevel } from "./types";
 
@@ -8,6 +9,7 @@ const LINE_WIDTH = 2;
 const FIB_BAND_ALPHA = 0.08;
 const RECT_FILL_ALPHA = 0.14;
 const ARROW_MARKER_ALPHA = 0.9;
+const VIOLATION_COLOR = "#f6465d";
 
 interface BPt {
   x: number;
@@ -123,6 +125,12 @@ export function renderEntry(
       break;
     case "fibextension":
       renderFibonacci(scope, e);
+      break;
+    case "range":
+      renderRange(scope, e, info);
+      break;
+    case "elliott":
+      renderElliott(scope, e);
       break;
     default:
       break;
@@ -326,6 +334,110 @@ function renderText(scope: BitmapCoordinatesRenderingScope, e: ResolvedEntry): v
     ctx.strokeRect(bx, by, boxW, boxH);
   }
   ctx.restore();
+}
+
+// ── Range (consolidation) ────────────────────────────────────────────────────
+
+function renderRange(
+  scope: BitmapCoordinatesRenderingScope,
+  e: ResolvedEntry,
+  info: DrawCtxInfo,
+): void {
+  const { x1, y1, x2, y2, d } = e;
+  if (x1 === null || y1 === null || x2 === null || y2 === null || d.price2 == null) return;
+  const ctx = scope.context;
+  const hpr = scope.horizontalPixelRatio;
+  const vpr = scope.verticalPixelRatio;
+  const a = toBitmap(scope, x1, y1);
+  const b = toBitmap(scope, x2, y2);
+  const left = d.extendLeft ? 0 : Math.min(a.x, b.x);
+  const right = d.extendRight ? scope.bitmapSize.width : Math.max(a.x, b.x);
+  const top = Math.min(a.y, b.y);
+  const bottom = Math.max(a.y, b.y);
+  const mid = Math.round((top + bottom) / 2);
+  const width = d.width ?? 1.5;
+  const lines = [
+    { y: top, price: Math.max(d.price, d.price2), dash: dashFor(d.lineStyle) },
+    { y: mid, price: (d.price + d.price2) / 2, dash: dashFor("dashed") },
+    { y: bottom, price: Math.min(d.price, d.price2), dash: dashFor(d.lineStyle) },
+  ];
+
+  ctx.save();
+  ctx.fillStyle = hexToRgba(d.fillColor ?? d.color, d.fillOpacity ?? RECT_FILL_ALPHA);
+  ctx.fillRect(left, top, right - left, bottom - top);
+  ctx.restore();
+  for (const l of lines) {
+    strokeLine(scope, { x: left, y: l.y }, { x: right, y: l.y }, d.color, width, l.dash);
+  }
+
+  ctx.save();
+  ctx.font = `${Math.round(10 * vpr)}px monospace`;
+  ctx.fillStyle = d.color;
+  ctx.textBaseline = "middle";
+  for (const l of lines) {
+    const text = info.priceFormat(l.price);
+    // Left of the box, or just inside it when there is no room there.
+    const outside = left - 4 * hpr - ctx.measureText(text).width >= 0;
+    ctx.textAlign = outside ? "right" : "left";
+    ctx.textBaseline = outside ? "middle" : "bottom";
+    ctx.fillText(text, outside ? left - 4 * hpr : left + 4 * hpr, l.y);
+  }
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  const labelX = Math.max(Math.min(a.x, b.x), 0) + 8 * hpr;
+  if (e.stats?.[0]) ctx.fillText(e.stats[0], labelX, top + 4 * vpr);
+  ctx.restore();
+
+  if (showHandles(e)) drawRectHandles(scope, a, b, d.color, true);
+}
+
+// ── Elliott wave count ───────────────────────────────────────────────────────
+
+function renderElliott(scope: BitmapCoordinatesRenderingScope, e: ResolvedEntry): void {
+  const points = e.d.points ?? [];
+  const pivots: BPt[] = [];
+  for (const { x, y } of e.pts ?? []) {
+    if (x === null || y === null) return;
+    pivots.push(toBitmap(scope, x, y));
+  }
+  const pattern = e.d.pattern ?? "impulse";
+  const ratios = elliottRatios(points, pattern);
+  const violations = elliottViolations(points, pattern);
+  const ctx = scope.context;
+  const hpr = scope.horizontalPixelRatio;
+  const vpr = scope.verticalPixelRatio;
+
+  for (let i = 1; i < pivots.length; i++) {
+    const dash = dashFor(e.d.lineStyle);
+    strokeLine(scope, pivots[i - 1]!, pivots[i]!, e.d.color, e.d.width ?? LINE_WIDTH, dash);
+  }
+
+  ctx.save();
+  ctx.font = `bold ${Math.round(12 * vpr)}px sans-serif`;
+  ctx.textAlign = "center";
+  pivots.forEach((pivot, i) => {
+    // Highs are labelled above the pivot, lows below it.
+    const neighbor = points[i - 1] ?? points[i + 1];
+    const above = neighbor !== undefined && points[i]!.price > neighbor.price;
+    const broken = violations.some((v) => v.index === i);
+    const ratio = ratios[i];
+    const name = ELLIOTT_LABELS[pattern][i] ?? "";
+    const label = ratio == null ? name : `${name} · ${(ratio * 100).toFixed(1)}%`;
+    ctx.fillStyle = broken ? VIOLATION_COLOR : e.d.color;
+    ctx.textBaseline = above ? "bottom" : "top";
+    ctx.fillText(broken ? `⚠ ${label}` : label, pivot.x, pivot.y + (above ? -8 : 8) * vpr);
+  });
+  ctx.restore();
+
+  if (showHandles(e)) for (const pivot of pivots) drawHandle(scope, pivot, e.d.color);
+
+  // Spell the broken rules out while the count is being drawn or inspected.
+  const first = violations[0];
+  if (first && (e.state === "selected" || e.state === "preview")) {
+    const at = pivots[first.index]!;
+    const messages = violations.map((v) => v.message);
+    drawLabelBox(scope, at.x + 12 * hpr, at.y + 26 * vpr, messages, VIOLATION_COLOR);
+  }
 }
 
 // ── Position tool (long/short risk-reward) ───────────────────────────────────

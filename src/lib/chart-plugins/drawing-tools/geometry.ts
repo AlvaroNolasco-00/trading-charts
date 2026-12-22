@@ -1,3 +1,5 @@
+import type { DrawingLine } from "../../../pages/trading/constants";
+
 export interface Pt {
   x: number;
   y: number;
@@ -84,4 +86,16 @@ export function pointInBox(
   const minY = Math.min(y1, y2) - tolerance;
   const maxY = Math.max(y1, y2) + tolerance;
   return p.x >= minX && p.x <= maxX && p.y >= minY && p.y <= maxY;
+}
+
+/** A copy of a drawing shifted in time, under a new id (paste and clone). */
+export function offsetCopy(d: DrawingLine, dt: number): DrawingLine {
+  return {
+    ...d,
+    id: crypto.randomUUID(),
+    time: d.time != null ? d.time + dt : undefined,
+    time2: d.time2 != null ? d.time2 + dt : undefined,
+    time3: d.time3 != null ? d.time3 + dt : undefined,
+    points: d.points?.map((p) => ({ ...p, time: p.time + dt })),
+  };
 }

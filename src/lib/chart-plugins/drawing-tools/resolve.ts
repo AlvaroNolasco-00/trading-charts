@@ -137,6 +137,13 @@ export function resolveEntry(d: DrawingLine, ctx: ResolveCtx, state: EntryState)
     entry.seg = trendlineSegment(entry, ctx.chart.timeScale().width());
     if (state === "selected" || state === "preview") entry.stats = trendlineStats(d, ctx);
   }
+  if (d.type === "range") entry.stats = rangeStats(d, ctx);
+  if (d.type === "elliott") {
+    entry.pts = (d.points ?? []).map((p) => ({
+      x: timeToX(ctx, p.time),
+      y: ctx.series.priceToCoordinate(p.price),
+    }));
+  }
   if (d.type === "position") {
     entry.yStop = d.stopPrice != null ? ctx.series.priceToCoordinate(d.stopPrice) : null;
     entry.yTarget = d.targetPrice != null ? ctx.series.priceToCoordinate(d.targetPrice) : null;
@@ -148,12 +155,25 @@ export function resolveEntry(d: DrawingLine, ctx: ResolveCtx, state: EntryState)
   return entry;
 }
 
+function barsBetween(d: DrawingLine, intervalSec: number): number {
+  if (d.time == null || d.time2 == null || intervalSec <= 0) return 0;
+  return Math.round(Math.abs(d.time2 - d.time) / intervalSec);
+}
+
+// Range height as a percentage of its floor, plus its width in bars.
+function rangeStats(d: DrawingLine, ctx: ResolveCtx): string[] {
+  if (d.price2 == null) return [];
+  const floor = Math.min(d.price, d.price2);
+  const pct = floor !== 0 ? (Math.abs(d.price2 - d.price) / floor) * 100 : 0;
+  return [`${pct.toFixed(2)}% · ${barsBetween(d, ctx.intervalSec)} bars`];
+}
+
 // Δprice / % / bar-count readout shown while drawing or selected (TV-style).
 function trendlineStats(d: DrawingLine, ctx: ResolveCtx): string[] {
   if (d.price2 == null || d.time == null || d.time2 == null) return [];
   const dp = d.price2 - d.price;
   const pct = d.price !== 0 ? (dp / d.price) * 100 : 0;
-  const bars = ctx.intervalSec > 0 ? Math.round(Math.abs(d.time2 - d.time) / ctx.intervalSec) : 0;
+  const bars = barsBetween(d, ctx.intervalSec);
   const formatted = ctx.series.priceFormatter().format(Math.abs(dp));
   return [`${dp >= 0 ? "+" : "−"}${formatted} (${pct.toFixed(2)}%)`, `${bars} bars`];
 }
