@@ -28,6 +28,8 @@ export interface SafeStorage {
   /** Returns false when the value could not be persisted (quota, private mode). */
   setItem(key: string, value: string): boolean;
   removeItem(key: string): boolean;
+  /** Stored keys that start with `prefix`. */
+  keys(prefix: string): string[];
   /** Parse a JSON value, falling back when it is missing or corrupt. */
   getJSON<T>(key: string, fallback: T): T;
   setJSON(key: string, value: unknown): boolean;
@@ -64,6 +66,16 @@ function makeStore(kind: StorageKind): SafeStorage {
         return true;
       } catch {
         return false;
+      }
+    },
+
+    keys(prefix: string): string[] {
+      try {
+        const store = storage();
+        if (!store) return [];
+        return Array.from({ length: store.length }, (_, i) => store.key(i) ?? "").filter((k) => k.startsWith(prefix));
+      } catch {
+        return [];
       }
     },
 

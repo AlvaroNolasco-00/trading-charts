@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DrawingLine } from "../pages/trading/constants";
 import { api } from "../services/api";
+import { useAccount } from "./useAccount";
 
 // One reversible mutation for the undo/redo stacks.
 type HistoryOp =
@@ -38,35 +39,54 @@ export function useChartDrawings(symbol: string, timeframe: string) {
   // (needed to capture `before` snapshots for undo without stale closures).
   // Only ever touched from event handlers and async callbacks, never render.
   const drawingsRef = useRef<DrawingLine[]>([]);
+  // Counts edits, so a load that was overtaken by one is not shown.
+  const editsRef = useRef(0);
   const undoStackRef = useRef<HistoryOp[]>([]);
   const redoStackRef = useRef<HistoryOp[]>([]);
 
   // Drawings load per symbol and are shared across timeframes (TradingView
   // behavior) — switching TF keeps them in place with no refetch.
+  // A signed-in account has its own set, which other devices can change: load
+  // it again on sign-in, on sign-out and when the user comes back to the app.
+  const { service, account } = useAccount();
+  const owner = account.status === "approved" ? account.id : undefined;
   useEffect(() => {
     let cancelled = false;
-    // Everything is swapped when the new symbol's drawings land, so the effect
-    // body itself stays free of state and ref mutation. Until then the tagged
-    // state below renders as empty rather than showing the old symbol's work.
-    api.chartDrawings
-      .list(symbol)
-      .then((data) => {
-        if (cancelled) return;
-        const sorted = sortByZ(data ?? []);
-        drawingsRef.current = sorted;
-        undoStackRef.current = [];
-        redoStackRef.current = [];
-        setLoaded({ symbol, list: sorted });
-      })
-      .catch(() => {});
+    let first = true;
+    // Everything is swapped when the new symbol's drawings land. Until then the
+    // tagged state above renders as empty rather than showing the old symbol's
+    // work, and an edit made meanwhile must not build on it either.
+    drawingsRef.current = [];
+    const load = async (): Promise<void> => {
+      const edits = editsRef.current;
+      const data = await api.chartDrawings.list(symbol);
+      if (cancelled) return;
+      // Saves are queued behind the load, so ask again to include the edit.
+      if (edits !== editsRef.current) return load();
+      const sorted = sortByZ(data ?? []);
+      // Unchanged: keep the undo history.
+      if (!first && JSON.stringify(sorted) === JSON.stringify(drawingsRef.current)) return;
+      first = false;
+      drawingsRef.current = sorted;
+      undoStackRef.current = [];
+      redoStackRef.current = [];
+      setLoaded({ symbol, list: sorted });
+    };
+    load().catch(() => {});
+    const onVisible = () => {
+      if (service && document.visibilityState === "visible") load().catch(() => {});
+    };
+    document.addEventListener("visibilitychange", onVisible);
     return () => {
       cancelled = true;
+      document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [symbol]);
+  }, [symbol, owner, service]);
 
   // ── Primitive applies (state + ref mirror + server, no history) ──
 
   const applyAdd = useCallback((d: DrawingLine) => {
+    editsRef.current++;
     drawingsRef.current = sortByZ([...drawingsRef.current, d]);
     setDrawings(drawingsRef.current);
     api.chartDrawings.save(symbol, timeframe, d).catch(() => {});
@@ -74,16 +94,18 @@ export function useChartDrawings(symbol: string, timeframe: string) {
 
   // The drawings POST endpoint upserts by drawingId, so edits reuse save().
   const applyUpdate = useCallback((d: DrawingLine) => {
+    editsRef.current++;
     drawingsRef.current = sortByZ(drawingsRef.current.map((x) => (x.id === d.id ? d : x)));
     setDrawings(drawingsRef.current);
     api.chartDrawings.save(symbol, timeframe, d).catch(() => {});
   }, [setDrawings, symbol, timeframe]);
 
   const applyRemove = useCallback((id: string) => {
+    editsRef.current++;
     drawingsRef.current = drawingsRef.current.filter((x) => x.id !== id);
     setDrawings(drawingsRef.current);
-    api.chartDrawings.remove(id).catch(() => {});
-  }, [setDrawings]);
+    api.chartDrawings.remove(symbol, id).catch(() => {});
+  }, [setDrawings, symbol]);
 
   const pushHistory = useCallback((op: HistoryOp) => {
     undoStackRef.current.push(op);
@@ -120,6 +142,7 @@ export function useChartDrawings(symbol: string, timeframe: string) {
   );
 
   const clearDrawings = useCallback(() => {
+    editsRef.current++;
     if (drawingsRef.current.length > 0) {
       pushHistory({ kind: "clear", drawings: drawingsRef.current });
     }

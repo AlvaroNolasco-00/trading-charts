@@ -11,6 +11,7 @@ import type { Candle, Symbol } from "../../src/services/schemas.ts";
 import { createStockHistory, STOCK_HISTORY } from "./stock-history.ts";
 import { createSupabaseHistory } from "./supabase-history.ts";
 import { createSupabaseSession, type SupabaseSession, supabaseConfigFromEnv } from "./supabase-session.ts";
+import { withAccount } from "./supabase-storage.ts";
 
 /**
  * A live market-data adapter for Binance's public API.
@@ -727,7 +728,6 @@ export async function createBinancePaperAdapter(
     name: "binance-paper",
     marketData,
     trading: paper.trading,
-    storage: paper.storage,
-    account: session?.account,
+    ...withAccount(session, paper.storage!),
   };
 }

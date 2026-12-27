@@ -83,35 +83,52 @@ async function writeJSON(key: string, value: unknown): Promise<void> {
 const DRAW_KEY = (symbol: string) => `oc_drawings_${symbol}`;
 const JOURNAL_KEY = "oc_journal_entries";
 
+// Each change reads the stored list and writes it back, and storage may be a
+// server: one at a time, or two quick edits would overwrite each other.
+let drawingsQueue: Promise<unknown> = Promise.resolve();
+function queued<T>(task: () => Promise<T>): Promise<T> {
+  const result = drawingsQueue.then(task);
+  drawingsQueue = result.catch(() => undefined);
+  return result;
+}
+
+async function readDrawings(symbol: string): Promise<DrawingLine[]> {
+  const list = await readJSON<DrawingLine[]>(DRAW_KEY(symbol), []);
+  return Array.isArray(list) ? list : [];
+}
+
 const chartDrawings = {
-  list: async (symbol: string): Promise<DrawingLine[]> => {
-    const list = await readJSON<DrawingLine[]>(DRAW_KEY(symbol), []);
-    return Array.isArray(list) ? list : [];
-  },
-  save: async (symbol: string, _timeframe: string, drawing: DrawingLine) => {
-    const list = (await chartDrawings.list(symbol)).filter((d) => d.id !== drawing.id);
-    list.push(drawing);
-    await writeJSON(DRAW_KEY(symbol), list);
-    return { saved: true };
-  },
-  remove: async (drawingId: string) => {
-    // Drawing ids are unique across symbols, so the owning list is unknown
-    // without checking each one.
-    const symbols = await api.getSymbols();
-    for (const symbol of symbols) {
-      const list = await chartDrawings.list(symbol.name);
-      if (list.some((d) => d.id === drawingId)) {
-        await writeJSON(
-          DRAW_KEY(symbol.name),
-          list.filter((d) => d.id !== drawingId),
-        );
-      }
-    }
-    return { deleted: true };
-  },
-  clear: async (symbol: string) => {
-    await writeJSON(DRAW_KEY(symbol), []);
-    return { cleared: true };
+  list: (symbol: string): Promise<DrawingLine[]> => queued(() => readDrawings(symbol)),
+  save: (symbol: string, _timeframe: string, drawing: DrawingLine) =>
+    queued(async () => {
+      const list = (await readDrawings(symbol)).filter((d) => d.id !== drawing.id);
+      list.push(drawing);
+      await writeJSON(DRAW_KEY(symbol), list);
+      return { saved: true };
+    }),
+  remove: (symbol: string, drawingId: string) =>
+    queued(async () => {
+      const list = await readDrawings(symbol);
+      await writeJSON(
+        DRAW_KEY(symbol),
+        list.filter((d) => d.id !== drawingId),
+      );
+      return { deleted: true };
+    }),
+  clear: (symbol: string) =>
+    queued(async () => {
+      await writeJSON(DRAW_KEY(symbol), []);
+      return { cleared: true };
+    }),
+};
+
+const SETTINGS_KEY = "oc_settings";
+
+/** Chart settings kept with the account. Unlike the rest, `load` rejects when they cannot be known. */
+const accountSettings = {
+  load: async (): Promise<string | null> => (await getAdapter().storage?.get(SETTINGS_KEY)) ?? null,
+  save: async (settings: string): Promise<void> => {
+    await getAdapter().storage?.set(SETTINGS_KEY, settings);
   },
 };
 
@@ -269,6 +286,7 @@ export const api = {
 
   // ── Chart persistence ──
   chartDrawings,
+  accountSettings,
   getPreferences: (): Promise<Record<string, string> | null> => Promise.resolve(null),
   savePreferences: (_prefs: Record<string, string>) => Promise.resolve({ success: true }),
 

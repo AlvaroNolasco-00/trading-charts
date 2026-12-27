@@ -90,6 +90,8 @@ export interface AccountService {
   /** Creates an account and signs in to it. Rejects with a message for the user. */
   register(email: string, password: string): Promise<UserAccount>;
   signOut(): Promise<void>;
+  /** Whether drawings or settings on this device have not reached the server yet. */
+  hasUnsyncedChanges?(): Promise<boolean>;
   /** For admins: requests waiting for a decision, oldest first. */
   listRequests(): Promise<AccountRequest[]>;
   resolveRequest(id: string, approve: boolean): Promise<void>;
@@ -203,10 +205,13 @@ export interface TradingGateway {
  * entries. Implement it to sync a trader's work to your own backend instead of
  * their browser. Values are JSON strings.
  *
- * Device-local preferences (sound mute, panel sizes, watchlist favourites) are
- * deliberately not routed here — they belong to the device, not the account.
+ * With an `account`, the key `oc_settings` also holds a copy of the chart
+ * settings. Other preferences (sound mute, one-click trading, panel sizes,
+ * watchlist favourites) are deliberately not routed here — they belong to the
+ * device, not the account.
  */
 export interface StorageDriver {
+  /** May reject when the value cannot be known; null means there is none. */
   get(key: string): string | null | Promise<string | null>;
   set(key: string, value: string): void | Promise<void>;
   remove(key: string): void | Promise<void>;
