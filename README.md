@@ -87,6 +87,8 @@ a theme, a bug report or a docs fix — see
   breaks, bands indicator, OHLCV tooltip and delta (multi-touch) tooltip.
 - Chart settings dialog, right-click context menu, per-symbol preferences and
   saveable **chart templates** — all persisted to `localStorage`.
+- On touch screens a long press places the crosshair, dragging moves it and a tap
+  dismisses it; the **⋯** button opens the chart menu at the crosshair price.
 
 ### 📐 Indicators
 SMA, EMA, RSI, MACD, Bollinger Bands, ATR, Stochastic and VWAP, added from the
@@ -124,8 +126,7 @@ toolbar and removable individually or in bulk from the chart context menu.
 - **Positions / Orders / Trade History** tabs with modify, close, partial close
   and close-all, plus **Calendar** (TradingView embed) and **News** tabs.
 - Drag stop-loss / take-profit levels directly on the chart.
-- Trade execution sound (mutable), connection indicator, market-closed banner
-  and a dedicated mobile trading panel for narrow screens.
+- Trade execution sound (mutable), connection indicator and market-closed banner.
 
 ### ⏯️ Session replay
 - Replay the charted symbol's 1-minute history with play / pause / stop, speeds
@@ -368,7 +369,7 @@ src/
 │  ├─ indicators.ts         # SMA/EMA/RSI/MACD/BOLL/ATR/STOCH/VWAP
 │  ├─ livePnl.ts            # live P&L / price math shared by the tables
 │  └─ utils.ts
-├─ components/              # dialogs, mobile panel, TradingView embeds, ui primitives
+├─ components/              # dialogs, mobile account bar, TradingView embeds, ui primitives
 ├─ hooks/                   # drawings, chart prefs, trader prefs, trade sound…
 ├─ terminal/               # composable terminal pieces
 │  ├─ context.tsx          #   <TerminalProvider>: the state the panels share

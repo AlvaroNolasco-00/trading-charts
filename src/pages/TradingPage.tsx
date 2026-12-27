@@ -1,10 +1,9 @@
 import { useCallback, useRef, useState } from "react";
-import { MobileAccountBar, MobileTradingPanel } from "../components/MobileTradingPanel.tsx";
+import { MobileAccountBar } from "../components/MobileTradingPanel.tsx";
 import { NewsFeed as MarketNewsFeed } from "../components/TradingPowerFeatures.tsx";
 import { TradingViewTechnicalAnalysis } from "../components/TradingViewWidgets.tsx";
 import type { IndicatorType } from "../lib/indicators.ts";
 import { safeStorage } from "../lib/safe-storage.ts";
-import type { PlaceOrderInput } from "../services/schemas.ts";
 import { updateChartPreferences } from "../hooks/useChartPreferences.ts";
 import { useTradingStore } from "../services/store.tsx";
 import { useTerminal } from "../terminal/use-terminal.ts";
@@ -97,7 +96,6 @@ export function TradingPage() {
     toggleSoundMute,
     onOrderSuccess,
     requestOrderConfirmation: setConfirmOrder,
-    submitOrderDirect,
     quickOrder: handleQuickOrder,
     modifyPositionLevels: handleChartModifyPosition,
     editPosition: setModifyingPosition,
@@ -130,7 +128,6 @@ export function TradingPage() {
     },
     [showRightPanel, rightPanel],
   );
-  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
 
   // ── Split (compare) view: a second chart beside the main one ──
   const [compareOpen, setCompareOpen] = useState(
@@ -433,59 +430,6 @@ export function TradingPage() {
           </div>
         )}
       </div>
-
-      {/* ── Mobile Trading Panel (small screens only) ──── */}
-      <div className="md:hidden">
-        {!mobilePanelOpen && (
-          <button
-            onClick={() => setMobilePanelOpen(true)}
-            className="fixed bottom-20 right-4 z-40 bg-primary text-primary-foreground rounded-full w-14 h-14 flex items-center justify-center shadow-lg active:scale-95 transition-transform"
-          >
-            <span className="text-2xl font-bold">$</span>
-          </button>
-        )}
-        {mobilePanelOpen && (
-          <div className="fixed inset-x-0 bottom-0 z-50 max-h-[70vh] overflow-y-auto bg-card border-t border-border rounded-t-2xl shadow-2xl safe-area-bottom">
-            <div className="flex justify-center py-1">
-              <button
-                onClick={() => setMobilePanelOpen(false)}
-                className="w-10 h-1.5 rounded-full bg-muted-foreground/30"
-              />
-            </div>
-            <MobileTradingPanel
-              symbol={selectedSymbol}
-              bid={tick?.bid}
-              ask={tick?.ask}
-              positions={positions || []}
-              onPlaceOrder={(order) => {
-                if (oneClick) {
-                  void submitOrderDirect({
-                    ...order,
-                    accountId: activeAccountId!,
-                  } as PlaceOrderInput)
-                    .then(onOrderSuccess)
-                    .catch(() => {
-                      // Already reported by submitOrderDirect.
-                    });
-                  setMobilePanelOpen(false);
-                  return;
-                }
-                setConfirmOrder({
-                  ...(order as PlaceOrderInput),
-                  accountId: activeAccountId!,
-                  _submit: () =>
-                    submitOrderDirect({
-                      ...order,
-                      accountId: activeAccountId!,
-                    } as PlaceOrderInput),
-                });
-                setMobilePanelOpen(false);
-              }}
-            />
-          </div>
-        )}
-      </div>
-
     </div>
   );
 }
