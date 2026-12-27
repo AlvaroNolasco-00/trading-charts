@@ -56,16 +56,27 @@ database is configured.
 
 ### History from your own database
 
-`supabase-history.ts` reads a Supabase project, offered to the UI as
-`marketData.historyLogin`. It expects:
+`supabase-history.ts` reads a `velas` table in a Supabase project: `fuente`,
+`simbolo`, `tf` (`1h`, `4h`, `1d`, `1w`; a timeframe without rows shows an empty
+chart), `ts`, `o`, `h`, `l`, `c`, `v`. Rows are read where `fuente = 'yahoo'`.
 
-- A `velas` table with `fuente`, `simbolo`, `tf` (`1h`, `4h`, `1d`, `1w`; a
-  timeframe without rows shows an empty chart), `ts`, `o`, `h`,
-  `l`, `c`, `v`. Rows are read where `fuente = 'yahoo'`.
-- A `duenos` table with `user_id`, listing who may read.
-- Row-level security on both: a user sees their own `duenos` row, and `velas`
-  only if they have one. **Without it the data is public**, because the
-  publishable key ships in the app.
+## User accounts
+
+`supabase-session.ts` implements the adapter's `account` with that same project:
+email and password sign-up, and an admin who approves each account from the
+account dialog. Until then an account sees what a signed-out visitor sees.
+
+1. Create the `velas` table and a `duenos` table (`user_id uuid primary key`),
+   both with row-level security on.
+2. Add your own user to `duenos`: it becomes the first admin.
+3. Run the files in `supabase/migrations` in order. `supabase/tests/run.sh`
+   checks their access rules in a throwaway local Postgres database.
+4. In Authentication, allow new users to sign up. Supabase's built-in email only
+   reaches members of your project, so without an SMTP server also turn off
+   "Confirm email". Emails are then unverified: approve only people you expect.
+
+The publishable key ships in the app, so **row-level security is the only thing
+protecting the data**.
 
 ## Verify your own adapter
 

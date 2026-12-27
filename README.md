@@ -814,7 +814,8 @@ pnpm run fetch:history
 Where those files are not available, such as a hosted build, the same history
 can come from your own Supabase project. Set `VITE_SUPABASE_URL` and
 `VITE_SUPABASE_PUBLISHABLE_KEY`, add the URL to `VITE_CSP_EXTRA_CONNECT`, then
-open the symbol list, choose **Longer stock history** and sign in. See
+use the account button in the toolbar. The shares appear once an admin approves the
+account. See
 [`examples/binance-adapter/`](examples/binance-adapter/#history-from-your-own-database).
 
 To add an instrument:

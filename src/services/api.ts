@@ -190,8 +190,8 @@ export const api = {
   // ── Market data ──
   getSymbols: async (): Promise<Symbol[]> => getAdapter().marketData.getSymbols(),
 
-  /** Null unless signing in to the data source gives longer history. */
-  getHistoryLogin: () => getAdapter().marketData.historyLogin ?? null,
+  /** Null when the adapter has no user accounts. */
+  getAccountService: () => getAdapter().account ?? null,
 
   getCandles: async (
     symbol: string,

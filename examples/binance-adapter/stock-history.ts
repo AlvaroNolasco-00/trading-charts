@@ -118,7 +118,7 @@ export function createStockHistory(
     isAvailable: async (symbol: string): Promise<boolean> => {
       const stock = STOCK_HISTORY[symbol];
       if (!stock) return false;
-      if (database) return true;
+      if (await database?.isAvailable()) return true;
       try {
         const response = await doFetch(fileUrl(stock.ticker), {
           method: "HEAD",

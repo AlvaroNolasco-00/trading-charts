@@ -2,7 +2,7 @@
 
 interface ImportMetaEnv {
   readonly VITE_ADAPTER?: string;
-  /** Your Supabase project with longer stock history (Binance adapter). Both are public values. */
+  /** Your Supabase project with user accounts and longer stock history. Both are public values. */
   readonly VITE_SUPABASE_URL?: string;
   readonly VITE_SUPABASE_PUBLISHABLE_KEY?: string;
   /** "true" shows the positions/orders/journal panel under the chart (hidden by default). */

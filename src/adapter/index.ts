@@ -13,6 +13,8 @@ export {
 } from "./registry.ts";
 export type {
   Account,
+  AccountRequest,
+  AccountService,
   CandleRequest,
   Candle,
   ClosedPosition,
@@ -32,4 +34,5 @@ export type {
   TradingEvent,
   TradingGateway,
   Unsubscribe,
+  UserAccount,
 } from "./types.ts";

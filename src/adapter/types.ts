@@ -58,19 +58,44 @@ export type MarketEvent =
       timestamp: number;
     };
 
-/** Signing in to the user's own database of longer history. */
-export interface HistoryLogin {
-  /** Whether this device holds a session. */
-  isSignedIn(): Promise<boolean>;
-  /** Rejects with a message for the user if the account cannot read the history. */
-  signIn(email: string, password: string): Promise<void>;
+export interface UserAccount {
+  /** A new account is `pending` until an admin approves it. */
+  status: "signed-out" | "pending" | "rejected" | "approved";
+  id?: string;
+  email?: string;
+  /** May resolve other people's requests. */
+  isAdmin?: boolean;
+}
+
+/** Something waiting for an admin's decision. */
+export interface AccountRequest {
+  id: string;
+  /** What the admin reads to decide, such as the email. */
+  label: string;
+}
+
+/**
+ * User accounts of the host's own backend. An account that is not approved must
+ * behave as signed out everywhere except in the account dialog.
+ */
+export interface AccountService {
+  /** The account on this device, without asking the server again if it is known. */
+  current(): Promise<UserAccount>;
+  /** Ask the server again, e.g. to learn that a pending account was approved. */
+  refresh(): Promise<UserAccount>;
+  /** Called when the account or its status changes. Return an unsubscribe function. */
+  subscribe(handler: (account: UserAccount) => void): Unsubscribe;
+  /** Rejects with a message for the user. */
+  signIn(email: string, password: string): Promise<UserAccount>;
+  /** Creates an account and signs in to it. Rejects with a message for the user. */
+  register(email: string, password: string): Promise<UserAccount>;
   signOut(): Promise<void>;
+  /** For admins: requests waiting for a decision, oldest first. */
+  listRequests(): Promise<AccountRequest[]>;
+  resolveRequest(id: string, approve: boolean): Promise<void>;
 }
 
 export interface MarketDataSource {
-  /** Present when signing in can extend this source's history. */
-  historyLogin?: HistoryLogin;
-
   /** Instruments the terminal may chart and trade. */
   getSymbols(): Promise<Symbol[]>;
 
@@ -193,6 +218,8 @@ export interface OpenChartsAdapter {
   marketData: MarketDataSource;
   trading?: TradingGateway;
   storage?: StorageDriver;
+  /** User accounts. Without it the terminal offers no sign-in. */
+  account?: AccountService;
 }
 
 export type {

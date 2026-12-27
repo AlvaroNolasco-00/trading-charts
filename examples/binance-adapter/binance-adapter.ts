@@ -1,7 +1,6 @@
 import type {
   CandleRequest,
   ConnectionState,
-  HistoryLogin,
   MarketDataSource,
   MarketEvent,
   OpenChartsAdapter,
@@ -10,7 +9,8 @@ import type {
 } from "../../src/adapter/types.ts";
 import type { Candle, Symbol } from "../../src/services/schemas.ts";
 import { createStockHistory, STOCK_HISTORY } from "./stock-history.ts";
-import { createSupabaseHistory, type SupabaseHistoryConfig } from "./supabase-history.ts";
+import { createSupabaseHistory } from "./supabase-history.ts";
+import { createSupabaseSession, type SupabaseSession, supabaseConfigFromEnv } from "./supabase-session.ts";
 
 /**
  * A live market-data adapter for Binance's public API.
@@ -265,8 +265,8 @@ export interface BinanceOptions {
   symbols?: string[];
   /** Folder with the files from `pnpm run fetch:history`; defaults to the app's own. */
   historyBaseUrl?: string;
-  /** Database to read that history from where the files are not available. */
-  historyDatabase?: SupabaseHistoryConfig;
+  /** Accounts, and the database that history is read from where there are no files. */
+  session?: SupabaseSession;
   /** Injected in tests; defaults to the global fetch. */
   fetchImpl?: typeof fetch;
   /** Injected in tests; defaults to the global WebSocket. */
@@ -288,29 +288,14 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
   const live = createLiveMarketData(names.filter((name) => name in SYMBOL_MAP), doFetch, SocketImpl);
   if (shares.length === 0) return live;
 
-  const databaseConfig =
-    options.historyDatabase ??
-    (import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
-      ? {
-          url: import.meta.env.VITE_SUPABASE_URL,
-          publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
-        }
-      : undefined);
-  const database = databaseConfig && createSupabaseHistory(databaseConfig, doFetch);
-  const historyLogin: HistoryLogin | undefined = database && {
-    isSignedIn: database.isSignedIn,
-    signIn: database.signIn,
-    signOut: database.signOut,
-  };
   const history = createStockHistory(
     doFetch,
     options.historyBaseUrl ?? `${import.meta.env.BASE_URL}history`,
-    database,
+    options.session && createSupabaseHistory(options.session),
   );
 
   return {
     ...live,
-    historyLogin,
     getSymbols: async () => {
       const available = await Promise.all(names.map((name) => !(name in STOCK_HISTORY) || history.isAvailable(name)));
       return names.filter((_, i) => available[i]).map(symbolSpec);
@@ -728,7 +713,9 @@ export async function createBinancePaperAdapter(
     import("../../src/services/demo/engine.ts"),
   ]);
 
-  const marketData = createBinanceMarketData(options);
+  const config = supabaseConfigFromEnv();
+  const session = options.session ?? (config && createSupabaseSession(config, options.fetchImpl));
+  const marketData = createBinanceMarketData({ ...options, session });
   const paper = createDemoAdapter();
 
   marketData.subscribe((event) => {
@@ -741,5 +728,6 @@ export async function createBinancePaperAdapter(
     marketData,
     trading: paper.trading,
     storage: paper.storage,
+    account: session?.account,
   };
 }

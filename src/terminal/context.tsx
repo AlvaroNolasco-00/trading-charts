@@ -11,6 +11,7 @@ import {
   OrderModifyDialog,
   PositionModifyDialog,
 } from "../components/TradingDialogs.tsx";
+import { useAccountData } from "../hooks/useAccount.ts";
 import { useChartDrawings } from "../hooks/useChartDrawings.ts";
 import {
   getChartPreferencesFromStorage,
@@ -192,6 +193,7 @@ export function TerminalProvider({ children }: { children: ReactNode }) {
   const [confirmOrder, setConfirmOrder] = useState<ConfirmOrderState>(null);
   const [confirmLoading, setConfirmLoading] = useState(false);
 
+  useAccountData();
   const { data: symbols = [] } = useSymbols();
   const isFeedConnected = useIsFeedConnected();
 
