@@ -800,10 +800,11 @@ Alpha, so their history only starts at each market's launch. For gold before
 December 2025, open PAXGUSD (PAX Gold, a token backed by one troy ounce), which
 has traded on Binance spot since August 2020.
 
-With the live Binance adapter, the daily and weekly charts of SPY, QQQ, NVDA,
-GOOGL, EBAY and MELI can continue back to their first trading day, and a dashed
-line marks where those bars end. They come from Yahoo Finance and are not
-bundled, so download your own copy, and again after a stock split:
+The live Binance adapter can also chart the real shares behind SPY, QQQ, NVDA,
+GOOGL, EBAY and MELI, back to their first trading day. They are separate symbols
+(SPY.US, GOOGL.US and so on) with no live price and no trading. The 1h and 4h
+charts only cover the last two years, and there is nothing shorter. The bars come from Yahoo Finance and are not bundled, so download
+your own copy. Repeat it to add recent days, or after a stock split:
 
 ```bash
 pnpm run fetch:history

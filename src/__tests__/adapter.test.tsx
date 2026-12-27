@@ -57,6 +57,13 @@ describe("market-data-only adapters", () => {
 
     await expect(api.getMyAccounts()).rejects.toThrow(/trading is not available/i);
   });
+
+  it("report no price, rather than zero, for a symbol without a quote", async () => {
+    const { marketData } = createDemoAdapter();
+    setAdapter({ name: "no-quotes", marketData: { ...marketData, getQuote: () => Promise.resolve(null) } });
+    const { api } = await import("@/services/api");
+    expect(await api.getTick("BTCUSD")).toBeNull();
+  });
 });
 
 describe("terminal composition", () => {

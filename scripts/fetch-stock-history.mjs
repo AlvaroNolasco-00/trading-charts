@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 /**
- * Download daily stock history for the live Binance adapter.
+ * Download daily and hourly stock history for the live Binance adapter.
  *
  * Binance only listed its stock perpetuals in 2026. This saves the real daily
  * bars of the underlying shares to public/history/<SYMBOL>.json, and the
- * adapter uses them for the period before each perpetual existed.
+ * adapter lists them as symbols of their own (GOOGL.US for GOOGL). Hourly bars
+ * go to <SYMBOL>_1h.json; Yahoo only serves those of the last 730 days.
  *
  * The source is Yahoo Finance's unofficial chart endpoint. It sends no CORS
  * headers, so the browser cannot call it, and its data is not ours to
@@ -22,15 +23,17 @@ const OUT_DIR = join(dirname(fileURLToPath(import.meta.url)), "..", "public", "h
 const API = "https://query1.finance.yahoo.com/v8/finance/chart";
 const DAY = 86_400;
 
-// Must match the `olderHistory: { file: true }` entries in binance-adapter.ts.
+// Must match the tickers of STOCK_HISTORY in examples/binance-adapter/stock-history.ts.
 const SYMBOLS = ["SPY", "QQQ", "NVDA", "GOOGL", "EBAY", "MELI"];
 
 const round = (n) => Math.round(n * 1e4) / 1e4;
 
-async function fetchDaily(symbol) {
+async function fetchBars(symbol, interval) {
   const now = Math.floor(Date.now() / 1000);
-  // Explicit bounds: `range=max` silently returns coarser bars.
-  const res = await fetch(`${API}/${symbol}?interval=1d&period1=0&period2=${now}`, {
+  // Explicit bounds: `range=max` silently returns coarser bars. A day inside
+  // Yahoo's 730-day limit, which it rejects the whole request for exceeding.
+  const from = interval === "1h" ? now - 729 * DAY : 0;
+  const res = await fetch(`${API}/${symbol}?interval=${interval}&period1=${from}&period2=${now}`, {
     headers: { "User-Agent": "Mozilla/5.0" },
     signal: AbortSignal.timeout(30_000),
   });
@@ -38,13 +41,16 @@ async function fetchDaily(symbol) {
   const result = (await res.json()).chart?.result?.[0];
   const quote = result?.indicators?.quote?.[0];
   if (!result?.timestamp || !quote) throw new Error("no bars in response");
-  if (result.meta?.dataGranularity !== "1d") throw new Error(`got ${result.meta?.dataGranularity} bars`);
+  if (result.meta?.dataGranularity !== interval) throw new Error(`got ${result.meta?.dataGranularity} bars`);
 
   const today = Math.floor(now / DAY) * DAY;
   const bars = [];
   result.timestamp.forEach((t, i) => {
     // Yahoo stamps the session open; Binance daily bars open at 00:00 UTC.
-    const time = Math.floor(t / DAY) * DAY;
+    const time = interval === "1d" ? Math.floor(t / DAY) * DAY : t;
+    // Hourly bars open at half past, like the session. On half days Yahoo adds
+    // the closing price as one more bar, on the hour.
+    if (interval === "1h" && t % 3600 !== 1800) return;
     const ohlc = [quote.open[i], quote.high[i], quote.low[i], quote.close[i]];
     // Null rows are days without data; today's session may still be trading.
     if (time >= today || !ohlc.every(Number.isFinite)) return;
@@ -65,9 +71,11 @@ await mkdir(OUT_DIR, { recursive: true });
 await Promise.all(
   (requested.length > 0 ? requested : SYMBOLS).map(async (symbol) => {
     try {
-      const bars = await fetchDaily(symbol);
-      await writeFile(join(OUT_DIR, `${symbol}.json`), JSON.stringify(bars));
-      console.log(`${symbol}: ${bars.length} days from ${new Date(bars[0][0] * 1000).toISOString().slice(0, 10)}`);
+      const [days, hours] = await Promise.all([fetchBars(symbol, "1d"), fetchBars(symbol, "1h")]);
+      await writeFile(join(OUT_DIR, `${symbol}.json`), JSON.stringify(days));
+      await writeFile(join(OUT_DIR, `${symbol}_1h.json`), JSON.stringify(hours));
+      const from = (bars) => new Date(bars[0][0] * 1000).toISOString().slice(0, 10);
+      console.log(`${symbol}: ${days.length} days from ${from(days)}, ${hours.length} hours from ${from(hours)}`);
     } catch (err) {
       console.error(`${symbol}: ${err.message}`);
       process.exitCode = 1;
