@@ -20,6 +20,9 @@ major version is `0`, minor releases may contain breaking changes.
   from your own Supabase project by signed-in accounts.
 - **User accounts.** Adapters can offer sign-up and sign-in through the new optional `account`. An admin approves each
   account from the account dialog in the toolbar. The Binance and live builds implement it with Supabase.
+- **Drawings and chart settings follow the account.** Approved accounts see the same drawings, indicators, colors and
+  plugins on every device, updated on sign-in and on returning to the app. Drawings already on the device move to the
+  account, and edits made without network are merged later.
 - **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
 - **New instruments:** eBay (EBAY), MercadoLibre (MELI) and Anthropic (ANT), from Binance TradFi perpetuals. PAX Gold
   (PAXGUSD), from Binance spot, has gold prices back to August 2020; XAUUSD starts at its December 2025 listing.
@@ -56,6 +59,7 @@ major version is `0`, minor releases may contain breaking changes.
 
 ### Fixed
 
+- Quick edits to drawings could overwrite each other when the storage driver is slow.
 - A symbol with no candles for the chosen timeframe kept showing the previous symbol's.
 - A symbol without a quote was drawn with a price of zero.
 

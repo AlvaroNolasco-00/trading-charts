@@ -75,6 +75,10 @@ account dialog. Until then an account sees what a signed-out visitor sees.
    reaches members of your project, so without an SMTP server also turn off
    "Confirm email". Emails are then unverified: approve only people you expect.
 
+`supabase-storage.ts` keeps the drawings and chart settings of approved accounts in
+`app_documentos`. Each account has its own copy on the device, so edits work without
+network and are merged when it returns.
+
 The publishable key ships in the app, so **row-level security is the only thing
 protecting the data**.
 

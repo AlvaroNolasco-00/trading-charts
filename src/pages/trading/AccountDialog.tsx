@@ -135,6 +135,17 @@ const STATUS_TEXT = {
 };
 
 function AccountDetails({ service, account }: { service: AccountService; account: UserAccount }) {
+  const [unsynced, setUnsynced] = useState(false);
+  useEffect(() => {
+    let cancelled = false;
+    void service.hasUnsyncedChanges?.().then((value) => {
+      if (!cancelled) setUnsynced(value);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [service]);
+
   return (
     <>
       <div>
@@ -143,6 +154,11 @@ function AccountDetails({ service, account }: { service: AccountService; account
           <p className="mt-1 text-xs text-muted-foreground">{STATUS_TEXT[account.status]}</p>
         )}
       </div>
+      {unsynced && (
+        <p role="status" className="text-xs text-amber-400">
+          Some changes are only on this device. They are sent when the connection returns.
+        </p>
+      )}
       {account.isAdmin && account.status === "approved" && <Requests service={service} />}
       <button
         type="button"

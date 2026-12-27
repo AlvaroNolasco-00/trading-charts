@@ -12,6 +12,7 @@ import { useEconomicCalendar, type EconomicCalendarEvent } from "../../services/
 import { type NewsOverlayConfig } from "./constants.ts";
 import { extractCurrencies } from "./utils.ts";
 import { safeStorage } from "../../lib/safe-storage.ts";
+import { notifyChartPreferencesUpdated } from "../../hooks/useChartPreferences.ts";
 import { isHyperliquidMode } from "../../hyperliquid/ui/mode.ts";
 
 // ── Types ────────────────────────────────────────────────────
@@ -65,6 +66,7 @@ export function useNewsOverlay(
   // Persist news config
   useEffect(() => {
     safeStorage.setItem("newsOverlayConfig", JSON.stringify(newsConfig));
+    notifyChartPreferencesUpdated();
   }, [newsConfig]);
 
   // Past/future filtering needs a clock. Keep it in state on a one-minute

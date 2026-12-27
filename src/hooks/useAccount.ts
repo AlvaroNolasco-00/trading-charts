@@ -16,11 +16,18 @@ export function useAccount(): { service: AccountService | null; account: UserAcc
   useEffect(() => {
     if (!service) return;
     let cancelled = false;
-    const update = (next: UserAccount) => {
-      if (!cancelled) setAccount(next);
-    };
-    const unsubscribe = service.subscribe(update);
-    service.current().then(update, (err: unknown) => console.warn("[opencharts] account unavailable", err));
+    let changed = false;
+    const unsubscribe = service.subscribe((next) => {
+      changed = true;
+      setAccount(next);
+    });
+    service.current().then(
+      (known) => {
+        // A change announced meanwhile is newer.
+        if (!cancelled && !changed) setAccount(known);
+      },
+      (err: unknown) => console.warn("[opencharts] account unavailable", err),
+    );
     return () => {
       cancelled = true;
       unsubscribe();

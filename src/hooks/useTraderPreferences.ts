@@ -6,7 +6,7 @@ import { safeStorage } from "../lib/safe-storage.ts";
 export type TraderPrefs = Record<string, string>;
 
 const LEGACY_TRADER_PREFS_KEY = "trader_prefs";
-const CHART_PREFS_UPDATED_EVENT = "chart-preferences-updated";
+export const CHART_PREFS_UPDATED_EVENT = "chart-preferences-updated";
 
 export function getTraderPrefsStorageKey(userId?: string | null): string {
   return userId ? `${LEGACY_TRADER_PREFS_KEY}:${userId}` : LEGACY_TRADER_PREFS_KEY;

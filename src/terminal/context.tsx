@@ -12,6 +12,7 @@ import {
   PositionModifyDialog,
 } from "../components/TradingDialogs.tsx";
 import { useAccountData } from "../hooks/useAccount.ts";
+import { useSettingsSync } from "../hooks/useSettingsSync.ts";
 import { useChartDrawings } from "../hooks/useChartDrawings.ts";
 import {
   getChartPreferencesFromStorage,
@@ -98,7 +99,16 @@ function getErrorMessage(err: unknown): string {
   return "Request failed";
 }
 
+/**
+ * Settings are read from storage when the terminal mounts, so ones that arrive
+ * from the user's account start it again.
+ */
 export function TerminalProvider({ children }: { children: ReactNode }) {
+  const version = useSettingsSync();
+  return <TerminalState key={version}>{children}</TerminalState>;
+}
+
+function TerminalState({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
 
   const {
