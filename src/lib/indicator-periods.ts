@@ -30,7 +30,7 @@ function load(): Periods {
 let periods: Periods = load();
 const listeners = new Set<() => void>();
 
-function subscribe(listener: () => void): () => void {
+export function subscribeIndicatorPeriods(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
@@ -53,7 +53,18 @@ export function setIndicatorPeriod(type: string, value: number): void {
   for (const l of listeners) l();
 }
 
+export function getIndicatorPeriods(): Periods {
+  return periods;
+}
+
+/** Replace every override, e.g. with the ones kept in the user's account. */
+export function replaceIndicatorPeriods(next: unknown): void {
+  safeStorage.setJSON(STORAGE_KEY, next);
+  periods = load();
+  for (const l of listeners) l();
+}
+
 /** All overrides; a type missing here uses its registry default. */
 export function useIndicatorPeriods(): Periods {
-  return useSyncExternalStore(subscribe, getSnapshot);
+  return useSyncExternalStore(subscribeIndicatorPeriods, getSnapshot);
 }
