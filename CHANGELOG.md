@@ -41,6 +41,13 @@ major version is `0`, minor releases may contain breaking changes.
 - `scripts/check-package.mjs` follows the core entry's static chunks, since lazy panels move shared code out of
   `index.js`.
 - Order confirmation accepts optional adapter-supplied detail rows.
+- On touch screens a long press now places the crosshair instead of opening the chart menu, which has its own
+  **⋯** button at the bottom left of the chart.
+
+### Removed
+
+- The floating **$** button and the mobile trading panel it opened.
+- The **News** button on the chart. The economic-event markers are still configured in Chart Settings, Events.
 
 ## [0.3.0] — 2026-09-21
 

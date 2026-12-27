@@ -15,7 +15,7 @@ import {
   type SeriesMarker,
   type Time,
 } from "lightweight-charts";
-import { ListTree } from "lucide-react";
+import { ListTree, MoreHorizontal } from "lucide-react";
 import {
   type Dispatch,
   type MouseEvent as ReactMouseEvent,
@@ -1148,6 +1148,11 @@ export function ChartPanel({
   const [chartMenu, setChartMenu] = useState<{ x: number; y: number; price: number | null } | null>(
     null,
   );
+  // What last pressed the chart, and the price under its crosshair (null while
+  // hidden). On touch a long press places the crosshair, so the menu opens from
+  // its own button and acts on the crosshair price instead.
+  const lastPointerTypeRef = useRef("mouse");
+  const crosshairPriceRef = useRef<number | null>(null);
   const [showChartSettings, setShowChartSettings] = useState(false);
   // The style toolbar / settings dialog only apply to a single selection.
   const selectedDrawing = useMemo(
@@ -1331,10 +1336,17 @@ export function ChartPanel({
       drawingMenuOpenedRef.current = false;
       return;
     }
+    // Android fires contextmenu on long press, which is the crosshair gesture.
+    if (lastPointerTypeRef.current === "touch") return;
     const rect = e.currentTarget.getBoundingClientRect();
     const raw = candleSeriesRef.current?.coordinateToPrice(e.clientY - rect.top);
     const price = typeof raw === "number" && Number.isFinite(raw) ? raw : null;
     setChartMenu({ x: e.clientX, y: e.clientY, price });
+  }, []);
+
+  const handleTouchMenuButton = useCallback((e: ReactMouseEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    setChartMenu({ x: rect.left, y: rect.top, price: crosshairPriceRef.current });
   }, []);
 
   const handleResetView = useCallback(() => {
@@ -1563,6 +1575,9 @@ export function ChartPanel({
 
     // Subscribe to crosshair move for OHLCV legend
     chart.subscribeCrosshairMove((param) => {
+      crosshairPriceRef.current = param.point
+        ? candleSeries.coordinateToPrice(param.point.y)
+        : null;
       if (!param?.time) {
         restoreLegendOnLeave(legendRestoredRef, lastCandleRef, legendVolRef, setLegend);
         return;
@@ -2082,7 +2097,7 @@ export function ChartPanel({
         onReorder={handleReorderDrawing}
       />
 
-      {/* News overlay (popup, config dialog, button) */}
+      {/* News overlay (popup, config dialog) */}
       {/* No economic-calendar data source exists for Hyperliquid markets. */}
       {!isHyperliquidMode() && (
         <NewsOverlay
@@ -2135,7 +2150,28 @@ export function ChartPanel({
       />
 
       {/* Chart container — cursor is managed imperatively by DrawingToolsManager */}
-      <div ref={containerRef} className="w-full h-full" onContextMenu={handleChartContextMenu} />
+      <div
+        ref={containerRef}
+        className="w-full h-full"
+        onPointerDownCapture={(e) => {
+          lastPointerTypeRef.current = e.pointerType;
+        }}
+        onContextMenu={handleChartContextMenu}
+      />
+
+      {/* Touch screens only: right-click has no equivalent there */}
+      <button
+        type="button"
+        title="Chart menu"
+        aria-label="Chart menu"
+        onClick={handleTouchMenuButton}
+        className={cn(
+          "absolute bottom-2 z-10 hidden items-center justify-center p-1.5 rounded-md border border-border bg-card/90 text-muted-foreground shadow [@media(any-pointer:coarse)]:flex",
+          drawings.length > 0 ? "left-14" : "left-2",
+        )}
+      >
+        <MoreHorizontal className="h-3.5 w-3.5" />
+      </button>
 
       {/* Left vertical tool rail (TradingView-style grouped flyouts) */}
       <DrawingToolRail drawingTool={drawingTool} onDrawingTool={(t) => onDrawingToolSelect?.(t)} />
