@@ -41,6 +41,8 @@ export const DEMO_SYMBOLS: Symbol[] = [
   crypto("QNTUSD", "Quant", 0.01),
   // Binance TradFi perpetuals: gold, and ETFs tracking the S&P 500 / Nasdaq-100.
   instrument("XAUUSD", "Gold", 0.01, "COMMODITIES"),
+  // Gold-backed token on Binance spot, with a longer history than the perpetual.
+  instrument("PAXGUSD", "PAX Gold", 0.01, "COMMODITIES"),
   instrument("SPY", "S&P 500 ETF", 0.01, "INDICES"),
   instrument("QQQ", "Nasdaq-100 ETF", 0.01, "INDICES"),
   instrument("NVDA", "NVIDIA", 0.01, "STOCKS"),

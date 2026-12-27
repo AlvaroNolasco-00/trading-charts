@@ -9,15 +9,18 @@ major version is `0`, minor releases may contain breaking changes.
 
 ### Added
 
-- **Longer gold history on the Binance adapter.** Daily and weekly XAUUSD charts continue past the perpetual's
-  December 2025 listing with real PAXG spot bars back to August 2020. A dashed line labelled with the source marks
-  where they end. Adapters can do the same for any instrument through the new optional `Candle.source`.
-- **Longer stock history on the Binance adapter.** `pnpm run fetch:history` downloads the daily bars of SPY, QQQ,
-  NVDA, GOOGL, EBAY and MELI from before Binance listed them, for the daily and weekly charts.
-- **Stock history on hosted builds.** Without the downloaded files, the daily and weekly stock history can be read
+- **Longer stock history on the Binance adapter.** `pnpm run fetch:history` downloads the bars of the shares behind
+  SPY, QQQ, NVDA, GOOGL, EBAY and MELI. They are listed as their own symbols (SPY.US, GOOGL.US…), with daily and
+  weekly charts back to their first trading day, 1h and 4h charts for the last two years, and no live price. The
+  perpetuals show only Binance's bars.
+- **Borrowed history.** An adapter can extend an instrument with another one's bars through the new optional
+  `Candle.source`. A dashed line labelled with the source marks where they end, and the volume profile draws one
+  profile per source, each with its own scale.
+- **Stock history on hosted builds.** Without the downloaded files, the stock history can be read
   from your own Supabase project after signing in at the bottom of the symbol list.
 - **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
-- **New instruments:** eBay (EBAY), MercadoLibre (MELI) and Anthropic (ANT), from Binance TradFi perpetuals.
+- **New instruments:** eBay (EBAY), MercadoLibre (MELI) and Anthropic (ANT), from Binance TradFi perpetuals. PAX Gold
+  (PAXGUSD), from Binance spot, has gold prices back to August 2020; XAUUSD starts at its December 2025 listing.
 - **Hyperliquid broker.** `createHyperliquidAdapter()` composes live market data (including HIP-3 markets),
   non-custodial trading with a browser-held agent key, and account-scoped storage. It passes the adapter
   conformance suite for market data. Setting `VITE_HL_BUILDER_ADDRESS` makes it the default backend of the
@@ -48,6 +51,11 @@ major version is `0`, minor releases may contain breaking changes.
 
 - The floating **$** button and the mobile trading panel it opened.
 - The **News** button on the chart. The economic-event markers are still configured in Chart Settings, Events.
+
+### Fixed
+
+- A symbol with no candles for the chosen timeframe kept showing the previous symbol's.
+- A symbol without a quote was drawn with a price of zero.
 
 ## [0.3.0] — 2026-09-21
 

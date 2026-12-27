@@ -3,15 +3,9 @@ import { createBinanceMarketData } from "../../examples/binance-adapter/binance-
 import { safeStorage } from "../lib/safe-storage";
 
 describe("stock history from the user's database", () => {
-  const LISTED = Date.UTC(2026, 2, 23); // a Monday
   const historyDatabase = { url: "https://db.example/", publishableKey: "sb_publishable_x" };
-  const info = vi.spyOn(console, "info").mockImplementation(() => {});
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-
   afterEach(() => {
     safeStorage.removeItem("oc-history-session");
-    info.mockClear();
-    warn.mockClear();
   });
 
   function setup({ owner = true, password = true, refresh = 200, expiresIn = 3600 } = {}) {
@@ -20,9 +14,6 @@ describe("stock history from the user's database", () => {
       const raw = String(input);
       if (raw.startsWith("/history/")) return new Response("", { status: 404 });
       const url = new URL(raw);
-      if (url.host !== "db.example") {
-        return Response.json(url.searchParams.get("endTime") ? [] : [[LISTED, "20", "21", "19", "20", "1"]]);
-      }
       calls.push({ url, headers: (init?.headers ?? {}) as Record<string, string>, body: String(init?.body ?? "") });
       if (url.pathname === "/auth/v1/token") {
         const status = url.searchParams.get("grant_type") === "password" ? (password ? 200 : 400) : refresh;
@@ -36,32 +27,34 @@ describe("stock history from the user's database", () => {
       ]);
     }) as unknown as typeof fetch;
     const create = () =>
-      createBinanceMarketData({ symbols: ["NVDA"], fetchImpl, historyBaseUrl: "/history", historyDatabase });
+      createBinanceMarketData({ symbols: ["NVDA.US"], fetchImpl, historyBaseUrl: "/history", historyDatabase });
     const paths = () => calls.map((c) => c.url.pathname);
     return { data: create(), create, calls, paths };
   }
-  const weekly = { symbol: "NVDA", timeframe: "1w", limit: 300 };
+  const TO = Date.UTC(2026, 2, 23);
+  const weekly = { symbol: "NVDA.US", timeframe: "1w", limit: 300, toMs: TO };
 
   it("asks the database for nothing while signed out", async () => {
     const { data, calls } = setup();
-    expect(await data.getCandles(weekly)).toHaveLength(1);
+    expect(await data.getCandles(weekly)).toEqual([]);
     expect(calls).toEqual([]);
+    // Still listed: signing in is what fills the chart.
+    expect((await data.getSymbols()).map((s) => s.name)).toEqual(["NVDA.US"]);
   });
 
-  it("prepends rows older than the first native bar once signed in", async () => {
+  it("reads the requested window once signed in", async () => {
     const { data, calls } = setup();
     await data.historyLogin!.signIn("me@example.com", "secret");
     const candles = await data.getCandles(weekly);
-    expect(candles.map((c) => [c.time, c.close, c.source])).toEqual([
-      [Date.UTC(2026, 2, 9) / 1000, 11, "NVDA stock"],
-      [Date.UTC(2026, 2, 16) / 1000, 12, "NVDA stock"],
-      [LISTED / 1000, 20, undefined],
+    expect(candles.map((c) => [c.time, c.close])).toEqual([
+      [Date.UTC(2026, 2, 9) / 1000, 11],
+      [Date.UTC(2026, 2, 16) / 1000, 12],
     ]);
     const query = calls.at(-1)!;
     expect(query.url.searchParams.get("simbolo")).toBe("eq.NVDA");
     expect(query.url.searchParams.get("tf")).toBe("eq.1w");
-    expect(query.url.searchParams.get("limit")).toBe("299");
-    expect(query.url.searchParams.getAll("ts")).toEqual([`lt.${new Date(LISTED).toISOString()}`]);
+    expect(query.url.searchParams.get("limit")).toBe("300");
+    expect(query.url.searchParams.getAll("ts")).toEqual([`lt.${new Date(TO).toISOString()}`]);
     expect(query.headers).toEqual({ apikey: "sb_publishable_x", Authorization: "Bearer access" });
   });
 
@@ -83,10 +76,10 @@ describe("stock history from the user's database", () => {
 
   it("signs out when the saved session is rejected, but not on a server error", async () => {
     safeStorage.setItem("oc-history-session", "saved");
-    expect(await setup({ refresh: 500 }).data.getCandles(weekly)).toHaveLength(1);
+    await expect(setup({ refresh: 500 }).data.getCandles(weekly)).rejects.toThrow("500");
     expect(safeStorage.getItem("oc-history-session")).toBe("saved");
 
-    expect(await setup({ refresh: 400 }).data.getCandles(weekly)).toHaveLength(1);
+    expect(await setup({ refresh: 400 }).data.getCandles(weekly)).toEqual([]);
     expect(safeStorage.getItem("oc-history-session")).toBeNull();
   });
 });

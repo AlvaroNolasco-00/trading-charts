@@ -215,10 +215,8 @@ export const api = {
   ): Promise<MarketDataCandlesPayload> =>
     api.getCandles(symbol, timeframe, limit, range).then(candlesPayload),
 
-  getTick: async (symbol: string) => {
-    const quote = await getAdapter().marketData.getQuote?.(symbol);
-    return quote ?? { symbol, bid: 0, ask: 0, timestamp: Date.now() };
-  },
+  /** Null when the symbol has no quote: a zero would be drawn as a real price. */
+  getTick: async (symbol: string) => (await getAdapter().marketData.getQuote?.(symbol)) ?? null,
 
   getMarketDataHealth: () => Promise.resolve({ status: "ok" as const }),
 

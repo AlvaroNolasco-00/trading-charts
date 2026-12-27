@@ -44,24 +44,23 @@ subtracts a millisecond. Without it, the boundary bar comes back on every page
 of scroll-back history and the chart accumulates duplicates. The conformance
 suite caught exactly this when the adapter was first written.
 
-## Extending a short history
+## Stock history
 
-Gold's perpetual was only listed in December 2025. On `1d` and `1w`, bars from
-before that come from PAXG spot, declared as `olderHistory` in `SYMBOL_MAP`.
-Each borrowed bar carries `source: "PAXG"`, which makes the chart draw a line
-where they end. Prices are not adjusted, so expect a small step there.
-
-Stocks and ETFs use `olderHistory: { file: true }` instead: daily bars that
-`pnpm run fetch:history` saves to `public/history`, grouped into weeks for `1w`.
-Without the file, the bars can come from your own database; otherwise the chart
-shows only Binance's own bars.
+The stock and ETF perpetuals were listed long after the shares themselves.
+`stock-history.ts` adds the shares as symbols of their own, such as `GOOGL.US`,
+from the bars that `pnpm run fetch:history` saves to `public/history`: daily
+ones, grouped into weeks for `1w`, and hourly ones for the last two years,
+grouped into `4h` from each session's open. They are not joined to the perpetual because the
+volumes are not comparable. A symbol is listed only if its file is there or a
+database is configured.
 
 ### History from your own database
 
 `supabase-history.ts` reads a Supabase project, offered to the UI as
 `marketData.historyLogin`. It expects:
 
-- A `velas` table with `fuente`, `simbolo`, `tf` (`1d`, `1w`), `ts`, `o`, `h`,
+- A `velas` table with `fuente`, `simbolo`, `tf` (`1h`, `4h`, `1d`, `1w`; a
+  timeframe without rows shows an empty chart), `ts`, `o`, `h`,
   `l`, `c`, `v`. Rows are read where `fuente = 'yahoo'`.
 - A `duenos` table with `user_id`, listing who may read.
 - Row-level security on both: a user sees their own `duenos` row, and `velas`

@@ -795,15 +795,17 @@ nothing. The Hyperliquid adapter is not part of the npm package's core entry; on
 
 Demo instruments are defined in `src/services/demo/instruments.ts` (currently
 BTCUSD, ETHUSD, SOLUSD, BNBUSD, XRPUSD, ADAUSD, AVAXUSD, DOTUSD, LTCUSD,
-QNTUSD, XAUUSD, SPY, QQQ, NVDA, GOOGL, EBAY, MELI, ANT and NVDAONUSD). Gold, SPY,
+QNTUSD, XAUUSD, PAXGUSD, SPY, QQQ, NVDA, GOOGL, EBAY, MELI, ANT and NVDAONUSD). Gold, SPY,
 QQQ and the stocks come from Binance Futures TradFi perpetuals, and NVDAONUSD (Ondo tokenized NVIDIA) from Binance
-Alpha, so their history only starts at each market's launch. With the live
-Binance adapter, gold's daily and weekly charts continue further back with real
-PAXG (PAX Gold) spot bars, and a dashed line marks where they end.
+Alpha, so their history only starts at each market's launch. For gold before
+December 2025, open PAXGUSD (PAX Gold, a token backed by one troy ounce), which
+has traded on Binance spot since August 2020.
 
-SPY, QQQ, NVDA, GOOGL, EBAY and MELI can continue back to their first trading
-day in the same way. Their daily bars come from Yahoo Finance and are not
-bundled, so download your own copy, and again after a stock split:
+The live Binance adapter can also chart the real shares behind SPY, QQQ, NVDA,
+GOOGL, EBAY and MELI, back to their first trading day. They are separate symbols
+(SPY.US, GOOGL.US and so on) with no live price and no trading. The 1h and 4h
+charts only cover the last two years, and there is nothing shorter. The bars come from Yahoo Finance and are not bundled, so download
+your own copy. Repeat it to add recent days, or after a stock split:
 
 ```bash
 pnpm run fetch:history

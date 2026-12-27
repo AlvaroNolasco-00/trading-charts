@@ -22,6 +22,10 @@ import { PluginBase } from "../plugin-base";
  * Each bar's volume is spread evenly across the price rows its high–low range
  * touches, tracked as up (close >= open) and down volume. This is the standard
  * approximation when intrabar trade data is not available.
+ *
+ * Volumes of two instruments are not comparable, so when older bars are borrowed
+ * from another one (see Candle.source) each instrument gets its own profile,
+ * with its own scale, POC and value area, on its side of the boundary.
  */
 
 export interface VolumeProfileOptions {
@@ -46,6 +50,11 @@ export interface VolumeProfileOptions {
    * chart bars, with the price range of those chart bars (render service).
    */
   fixedSource?: FixedProfileSource | null;
+  /**
+   * Open time (unix seconds) of the first bar that belongs to the charted
+   * instrument, when the bars before it were borrowed from another one.
+   */
+  sourceBoundary?: number | null;
 }
 
 export interface FixedProfileSource {
@@ -192,27 +201,47 @@ interface RenderRow {
   inValueArea: boolean;
 }
 
-interface RenderData {
-  rows: RenderRow[];
-  pocY: number | null;
-  /** Extent of the profile, for the background box (left: anchor x, 0 = pane edge). */
-  box: { top: number; bottom: number; left: number } | null;
-  options: VolumeProfileOptions;
+/** Which side of the source boundary a profile covers; "all" when there is no boundary. */
+type ProfileSide = "all" | "borrowed" | "native";
+
+interface ProfileSection {
+  side: ProfileSide;
+  profile: VolumeProfile;
 }
 
+interface RenderSection {
+  rows: RenderRow[];
+  pocY: number | null;
+  /** Edge the rows grow leftwards from; null = right edge of the pane. */
+  right: number | null;
+  /** Extent of the profile, for the background box (left: anchor x, 0 = pane edge). */
+  box: { top: number; bottom: number; left: number } | null;
+}
+
+/** Widest row as a share of its own section, so a narrow section keeps its candles readable. */
+const MAX_SECTION_RATIO = 0.5;
+
 class VolumeProfileRenderer implements ISeriesPrimitivePaneRenderer {
-  constructor(private readonly _data: RenderData) {}
+  constructor(
+    private readonly _sections: RenderSection[],
+    private readonly _options: VolumeProfileOptions,
+  ) {}
 
   draw() {}
 
   drawBackground(target: CanvasRenderingTarget2D) {
-    const { rows, pocY, box, options } = this._data;
+    for (const section of this._sections) this._drawSection(target, section);
+  }
+
+  private _drawSection(target: CanvasRenderingTarget2D, section: RenderSection) {
+    const { rows, pocY, box } = section;
+    const options = this._options;
     if (rows.length === 0) return;
     // Bitmap space: with hundreds of rows each one is only a few device pixels,
     // so edges must be snapped to avoid banding between translucent rects.
     target.useBitmapCoordinateSpace((scope) => {
       const { context: ctx, bitmapSize, horizontalPixelRatio: hr, verticalPixelRatio: vr } = scope;
-      const right = bitmapSize.width;
+      const right = section.right == null ? bitmapSize.width : Math.round(section.right * hr);
       if (box) {
         const top = Math.round(box.top * vr);
         const left = Math.max(0, Math.round(box.left * hr));
@@ -249,7 +278,7 @@ class VolumeProfilePaneView implements ISeriesPrimitivePaneView {
   }
 
   renderer() {
-    return new VolumeProfileRenderer(this._source.renderData());
+    return new VolumeProfileRenderer(this._source.renderData(), this._source.options);
   }
 }
 
@@ -257,11 +286,11 @@ type CandleItem = CandlestickData<Time> | WhitespaceData<Time>;
 type VolumeItem = HistogramData<Time> | WhitespaceData<Time>;
 
 export class VisibleRangeVolumeProfile extends PluginBase {
-  private readonly _options: VolumeProfileOptions;
+  readonly options: VolumeProfileOptions;
   private readonly _paneViews: VolumeProfilePaneView[];
   private readonly _getVolumeSeries: () => ISeriesApi<"Histogram"> | null;
   private _cacheKey = "";
-  private _profile: VolumeProfile | null = null;
+  private _sections: ProfileSection[] = [];
 
   constructor(
     getVolumeSeries: () => ISeriesApi<"Histogram"> | null,
@@ -269,7 +298,7 @@ export class VisibleRangeVolumeProfile extends PluginBase {
   ) {
     super();
     this._getVolumeSeries = getVolumeSeries;
-    this._options = { ...DEFAULT_OPTIONS, ...options };
+    this.options = { ...DEFAULT_OPTIONS, ...options };
     this._paneViews = [new VolumeProfilePaneView(this)];
   }
 
@@ -286,39 +315,43 @@ export class VisibleRangeVolumeProfile extends PluginBase {
     this.requestUpdate();
   }
 
-  /** Recompute the profile for the bars currently in view (cached by range). */
-  private _computeProfile(): VolumeProfile | null {
-    const fixed = this._options.fixedSource;
+  /** Recompute the profiles for the bars currently in view (cached by range). */
+  private _computeSections(): ProfileSection[] {
+    const { fixedSource: fixed, rows, valueAreaPercent } = this.options;
     if (fixed) {
       if (this._cacheKey !== "fixed") {
         this._cacheKey = "fixed";
-        this._profile = computeVolumeProfile(fixed.bars, this._options.rows, this._options.valueAreaPercent, fixed);
+        const profile = computeVolumeProfile(fixed.bars, rows, valueAreaPercent, fixed);
+        this._sections = profile ? [{ side: "all", profile }] : [];
       }
-      return this._profile;
+      return this._sections;
     }
     const range = this.chart.timeScale().getVisibleLogicalRange();
-    if (!range) return null;
+    if (!range) return [];
     const candles = this.series.data() as readonly CandleItem[];
-    if (candles.length === 0) return null;
+    if (candles.length === 0) return [];
     const from = Math.max(0, Math.floor(range.from));
     const to = Math.min(candles.length - 1, Math.ceil(range.to));
-    if (to < from) return null;
+    if (to < from) return [];
 
     const last = candles[candles.length - 1] as Partial<CandlestickData<Time>>;
     const volumeSeries = this._getVolumeSeries();
     const volumes = volumeSeries ? (volumeSeries.data() as readonly VolumeItem[]) : [];
     const lastVol = volumes[volumes.length - 1] as Partial<HistogramData<Time>> | undefined;
     const key = `${from}:${to}:${candles.length}:${last.close}:${last.high}:${last.low}:${volumes.length}:${lastVol?.value}`;
-    if (key === this._cacheKey) return this._profile;
+    if (key === this._cacheKey) return this._sections;
 
     const volByTime = new Map<Time, number>();
     for (const v of volumes) {
       if ("value" in v) volByTime.set(v.time, v.value);
     }
-    const bars: ProfileBar[] = [];
+    const boundary = this.options.sourceBoundary;
+    const barsBySide = new Map<ProfileSide, ProfileBar[]>();
     for (let i = from; i <= to; i++) {
       const c = candles[i];
       if (!c || !("close" in c)) continue;
+      const side = boundary == null ? "all" : (c.time as number) < boundary ? "borrowed" : "native";
+      const bars = barsBySide.get(side) ?? [];
       bars.push({
         high: c.high,
         low: c.low,
@@ -326,35 +359,67 @@ export class VisibleRangeVolumeProfile extends PluginBase {
         close: c.close,
         volume: volByTime.get(c.time) ?? 0,
       });
+      barsBySide.set(side, bars);
     }
 
     this._cacheKey = key;
-    this._profile = computeVolumeProfile(bars, this._options.rows, this._options.valueAreaPercent);
-    return this._profile;
+    this._sections = [];
+    for (const [side, bars] of barsBySide) {
+      const profile = computeVolumeProfile(bars, rows, valueAreaPercent);
+      if (profile) this._sections.push({ side, profile });
+    }
+    return this._sections;
   }
 
-  renderData(): RenderData {
-    const empty: RenderData = { rows: [], pocY: null, box: null, options: this._options };
-    let profile: VolumeProfile | null;
+  renderData(): RenderSection[] {
     try {
-      profile = this._computeProfile();
+      return this._computeSections().flatMap((section) => this._renderSection(section) ?? []);
     } catch {
-      return empty;
+      return [];
     }
-    if (!profile) return empty;
+  }
 
+  /** Left edge of the bar that opens at `time`, or null when it is not on the chart. */
+  private _barLeftEdge(time: number): number | null {
+    const ts = this.chart.timeScale();
+    const x = ts.timeToCoordinate(time as Time);
+    return x == null ? null : x - ts.options().barSpacing / 2;
+  }
+
+  /** Horizontal extent of a section, or null when it has no room in the pane. */
+  private _sectionExtent(side: ProfileSide): { left: number; right: number | null; width: number } | null {
     const paneWidth = this.chart.timeScale().width();
+    if (side === "all") {
+      const from = this.options.fixedSource?.fromTime;
+      const x = from == null ? null : this._barLeftEdge(from);
+      return { left: Math.max(0, x ?? 0), right: null, width: paneWidth };
+    }
+    const boundary = this.options.sourceBoundary;
+    const edge = boundary == null ? null : this._barLeftEdge(boundary);
+    if (edge == null) return null;
+    const x = Math.min(paneWidth, Math.max(0, edge));
+    const extent =
+      side === "borrowed" ? { left: 0, right: x, width: x } : { left: x, right: null, width: paneWidth - x };
+    return extent.width > 0 ? extent : null;
+  }
+
+  private _renderSection({ side, profile }: ProfileSection): RenderSection | null {
+    const extent = this._sectionExtent(side);
+    if (!extent) return null;
     let maxTotal = 0;
     for (const r of profile.rows) maxTotal = Math.max(maxTotal, r.up + r.down);
-    if (maxTotal <= 0) return empty;
-    const scale = (paneWidth * this._options.widthRatio) / maxTotal;
+    if (maxTotal <= 0) return null;
+    const { widthRatio, volumeMode } = this.options;
+    const fullWidth = this.chart.timeScale().width() * widthRatio;
+    const maxWidth = side === "all" ? fullWidth : Math.min(fullWidth, extent.width * MAX_SECTION_RATIO);
+    const scale = maxWidth / maxTotal;
 
     const rows: RenderRow[] = [];
     profile.rows.forEach((r, i) => {
       const yTop = this.series.priceToCoordinate(r.priceHigh);
       const yBottom = this.series.priceToCoordinate(r.priceLow);
       if (yTop == null || yBottom == null) return;
-      const total = this._options.volumeMode === "total";
+      const total = volumeMode === "total";
       rows.push({
         yTop,
         yBottom,
@@ -368,14 +433,7 @@ export class VisibleRangeVolumeProfile extends PluginBase {
     const pocY = this.series.priceToCoordinate((poc.priceLow + poc.priceHigh) / 2);
     const top = this.series.priceToCoordinate(profile.rows[profile.rows.length - 1]!.priceHigh);
     const bottom = this.series.priceToCoordinate(profile.rows[0]!.priceLow);
-    let left = 0;
-    const from = this._options.fixedSource?.fromTime;
-    if (from != null) {
-      const ts = this.chart.timeScale();
-      const x = ts.timeToCoordinate(from as Time);
-      if (x != null) left = Math.max(0, x - ts.options().barSpacing / 2);
-    }
-    const box = top != null && bottom != null ? { top, bottom, left } : null;
-    return { rows, pocY, box, options: this._options };
+    const box = top != null && bottom != null ? { top, bottom, left: extent.left } : null;
+    return { rows, pocY, right: extent.right, box };
   }
 }

@@ -9,6 +9,7 @@ import type {
   Unsubscribe,
 } from "../../src/adapter/types.ts";
 import type { Candle, Symbol } from "../../src/services/schemas.ts";
+import { createStockHistory, STOCK_HISTORY } from "./stock-history.ts";
 import { createSupabaseHistory, type SupabaseHistoryConfig } from "./supabase-history.ts";
 
 /**
@@ -57,11 +58,6 @@ const SYMBOL_MAP: Record<
     tickSize: number;
     market?: BinanceMarket;
     category?: string;
-    /**
-     * Where bars from before `pair` was listed come from: a spot pair, or the
-     * daily file that `pnpm run fetch:history` saves for this symbol.
-     */
-    olderHistory?: { label: string } & ({ pair: string } | { file: true });
   }
 > = {
   BTCUSD: { pair: "BTCUSDT", label: "Bitcoin", tickSize: 0.01 },
@@ -80,17 +76,16 @@ const SYMBOL_MAP: Record<
     tickSize: 0.01,
     market: "futures",
     category: "COMMODITIES",
-    // The perpetual was listed in December 2025; PAX Gold (one token, one troy
-    // ounce) has traded on spot since August 2020.
-    olderHistory: { pair: "PAXGUSDT", label: "PAXG" },
   },
+  // One token is one troy ounce. On spot since August 2020, while the gold
+  // perpetual above was only listed in December 2025.
+  PAXGUSD: { pair: "PAXGUSDT", label: "PAX Gold", tickSize: 0.01, category: "COMMODITIES" },
   SPY: {
     pair: "SPYUSDT",
     label: "S&P 500 ETF",
     tickSize: 0.01,
     market: "futures",
     category: "INDICES",
-    olderHistory: { file: true, label: "SPY ETF" },
   },
   QQQ: {
     pair: "QQQUSDT",
@@ -98,7 +93,6 @@ const SYMBOL_MAP: Record<
     tickSize: 0.01,
     market: "futures",
     category: "INDICES",
-    olderHistory: { file: true, label: "QQQ ETF" },
   },
   NVDA: {
     pair: "NVDAUSDT",
@@ -106,7 +100,6 @@ const SYMBOL_MAP: Record<
     tickSize: 0.01,
     market: "futures",
     category: "STOCKS",
-    olderHistory: { file: true, label: "NVDA stock" },
   },
   GOOGL: {
     pair: "GOOGLUSDT",
@@ -114,7 +107,6 @@ const SYMBOL_MAP: Record<
     tickSize: 0.01,
     market: "futures",
     category: "STOCKS",
-    olderHistory: { file: true, label: "GOOGL stock" },
   },
   EBAY: {
     pair: "EBAYUSDT",
@@ -122,7 +114,6 @@ const SYMBOL_MAP: Record<
     tickSize: 0.01,
     market: "futures",
     category: "STOCKS",
-    olderHistory: { file: true, label: "EBAY stock" },
   },
   MELI: {
     pair: "MELIUSDT",
@@ -130,9 +121,7 @@ const SYMBOL_MAP: Record<
     tickSize: 0.01,
     market: "futures",
     category: "STOCKS",
-    olderHistory: { file: true, label: "MELI stock" },
   },
-  // Went public on 19 November 2026, so there is no older history to borrow.
   ANT: { pair: "ANTUSDT", label: "Anthropic", tickSize: 0.01, market: "futures", category: "STOCKS" },
   // Alpha names markets by token id: ALPHA_692 is NVDAon (Ondo tokenized NVIDIA).
   NVDAONUSD: { pair: "ALPHA_692USDT", label: "NVIDIA (Ondo)", tickSize: 0.01, market: "alpha", category: "STOCKS" },
@@ -199,66 +188,6 @@ export function buildKlineUrl(request: CandleRequest): string | null {
   return `${ENDPOINTS[marketOf(request.symbol)].rest}/klines?${params.toString()}`;
 }
 
-/**
- * Only on these intervals is older history borrowed: the small price difference
- * between the two instruments is noise on a daily bar but not on a short one.
- */
-const OLDER_HISTORY_INTERVALS = new Set(["1d", "1w"]);
-
-/**
- * The request for the borrowed bars that precede `native`, or null when there
- * is nothing to borrow. Native bars always win: the range ends before the first.
- */
-export function olderHistoryRequest(
-  request: CandleRequest,
-  native: readonly Candle[],
-): (CandleRequest & { limit: number; toMs: number }) | null {
-  if (!SYMBOL_MAP[request.symbol]?.olderHistory) return null;
-  if (!OLDER_HISTORY_INTERVALS.has(request.timeframe)) return null;
-
-  const wanted = Math.min(1000, Math.max(1, Math.floor(request.limit ?? 500))) - native.length;
-  if (wanted <= 0) return null;
-  const endMs = native[0] ? native[0].time * 1000 : request.toMs;
-  if (endMs == null || (request.fromMs != null && endMs <= request.fromMs)) return null;
-  return { ...request, limit: wanted, toMs: endMs };
-}
-
-function spotKlineUrl(pair: string, request: CandleRequest & { limit: number; toMs: number }): string {
-  const params = new URLSearchParams({
-    symbol: pair,
-    interval: request.timeframe,
-    limit: String(request.limit),
-    endTime: String(Math.floor(request.toMs) - 1),
-  });
-  if (request.fromMs != null) params.set("startTime", String(Math.floor(request.fromMs)));
-  return `${ENDPOINTS.spot.rest}/klines?${params.toString()}`;
-}
-
-/** One day in a `public/history` file: time (s, 00:00 UTC), OHLC, volume. */
-export type DailyRow = [number, number, number, number, number, number];
-
-const DAY_S = 86_400;
-
-/** Group daily bars into weeks that open on Monday 00:00 UTC, as Binance's do. */
-export function dailyToWeekly(days: readonly Candle[]): Candle[] {
-  const weeks: Candle[] = [];
-  for (const day of days) {
-    // 1970-01-01 was a Thursday, three days after a Monday.
-    const dayIndex = Math.floor(day.time / DAY_S);
-    const time = (dayIndex - ((dayIndex + 3) % 7)) * DAY_S;
-    const week = weeks.at(-1);
-    if (week?.time !== time) {
-      weeks.push({ ...day, time });
-      continue;
-    }
-    week.high = Math.max(week.high, day.high);
-    week.low = Math.min(week.low, day.low);
-    week.close = day.close;
-    week.volume += day.volume;
-  }
-  return weeks;
-}
-
 /** At most this many kline streams per socket: the charts on screen, plus a little history. */
 const MAX_KLINE_STREAMS = 4;
 
@@ -311,7 +240,7 @@ export function buildStreamUrl(symbols: readonly string[], market: BinanceMarket
 }
 
 function symbolSpec(name: string): Symbol {
-  const { tickSize, label, category = "CRYPTO" } = SYMBOL_MAP[name]!;
+  const { tickSize, label, category = "CRYPTO" } = STOCK_HISTORY[name] ?? SYMBOL_MAP[name]!;
   return {
     id: name,
     name,
@@ -332,7 +261,7 @@ function symbolSpec(name: string): Symbol {
 }
 
 export interface BinanceOptions {
-  /** Restrict to a subset of the symbols above. */
+  /** Restrict to a subset of the symbols above and in stock-history.ts. */
   symbols?: string[];
   /** Folder with the files from `pnpm run fetch:history`; defaults to the app's own. */
   historyBaseUrl?: string;
@@ -344,14 +273,21 @@ export interface BinanceOptions {
   webSocketImpl?: typeof WebSocket;
 }
 
+/** Every symbol, with the shares listed right after their perpetual. */
+const ALL_NAMES = Object.keys(SYMBOL_MAP).flatMap((name) => [
+  name,
+  ...Object.keys(STOCK_HISTORY).filter((shares) => STOCK_HISTORY[shares]!.ticker === name),
+]);
+
 export function createBinanceMarketData(options: BinanceOptions = {}): MarketDataSource {
-  const names = options.symbols?.filter((s) => s in SYMBOL_MAP) ?? Object.keys(SYMBOL_MAP);
+  const names = options.symbols?.filter((s) => s in SYMBOL_MAP || s in STOCK_HISTORY) ?? ALL_NAMES;
   const doFetch = options.fetchImpl ?? globalThis.fetch.bind(globalThis);
   const SocketImpl = options.webSocketImpl ?? globalThis.WebSocket;
 
-  const historyBaseUrl = options.historyBaseUrl ?? `${import.meta.env.BASE_URL}history`;
+  const shares = names.filter((name) => name in STOCK_HISTORY);
+  const live = createLiveMarketData(names.filter((name) => name in SYMBOL_MAP), doFetch, SocketImpl);
+  if (shares.length === 0) return live;
 
-  // Nothing to sign in to unless a listed symbol has stock history.
   const databaseConfig =
     options.historyDatabase ??
     (import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY
@@ -360,26 +296,48 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
           publishableKey: import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY,
         }
       : undefined);
-  const hasStocks = names.some((name) => {
-    const older = SYMBOL_MAP[name]?.olderHistory;
-    return older !== undefined && "file" in older;
-  });
-  const database = databaseConfig && hasStocks ? createSupabaseHistory(databaseConfig, doFetch) : undefined;
+  const database = databaseConfig && createSupabaseHistory(databaseConfig, doFetch);
   const historyLogin: HistoryLogin | undefined = database && {
     isSignedIn: database.isSignedIn,
     signIn: database.signIn,
     signOut: database.signOut,
   };
+  const history = createStockHistory(
+    doFetch,
+    options.historyBaseUrl ?? `${import.meta.env.BASE_URL}history`,
+    database,
+  );
 
+  return {
+    ...live,
+    historyLogin,
+    getSymbols: async () => {
+      const available = await Promise.all(names.map((name) => !(name in STOCK_HISTORY) || history.isAvailable(name)));
+      return names.filter((_, i) => available[i]).map(symbolSpec);
+    },
+    getCandles: (request) =>
+      request.symbol in STOCK_HISTORY ? history.getCandles(request) : live.getCandles(request),
+    // The shares have no live price, so they can be charted but not traded.
+    getQuote: (symbol) =>
+      symbol in STOCK_HISTORY ? Promise.resolve(null) : (live.getQuote?.(symbol) ?? Promise.resolve(null)),
+  };
+}
+
+/** Live symbols, from however many Binance markets they trade on. */
+function createLiveMarketData(
+  names: string[],
+  doFetch: typeof fetch,
+  SocketImpl: typeof WebSocket,
+): MarketDataSource {
   const createFeed = (market: BinanceMarket, marketNames: string[]) =>
     market === "alpha"
       ? createAlphaFeed(marketNames, doFetch)
-      : createMarketFeed(marketNames, market, doFetch, SocketImpl, historyBaseUrl, database);
+      : createMarketFeed(marketNames, market, doFetch, SocketImpl);
 
   const markets = [...new Set(names.map(marketOf))];
   // One market only: a single feed, no merging needed.
   if (markets.length <= 1) {
-    return { ...createFeed(markets[0] ?? "spot", names), historyLogin };
+    return createFeed(markets[0] ?? "spot", names);
   }
 
   const feeds = new Map(
@@ -413,7 +371,6 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
   for (const feed of all) feed.onConnectionChange?.(onFeedState);
 
   return {
-    historyLogin,
     getSymbols: () => Promise.resolve(names.map(symbolSpec)),
     getCandles: (request) =>
       feeds.get(marketOf(request.symbol))?.getCandles(request) ?? Promise.resolve([]),
@@ -560,8 +517,6 @@ function createMarketFeed(
   market: BinanceMarket,
   doFetch: typeof fetch,
   SocketImpl: typeof WebSocket,
-  historyBaseUrl: string,
-  database?: ReturnType<typeof createSupabaseHistory>,
 ): MarketDataSource {
 
   const handlers = new Set<(event: MarketEvent) => void>();
@@ -701,43 +656,6 @@ function createMarketFeed(
     return rows.map(klineToCandle).filter((c) => Number.isFinite(c.close));
   };
 
-  const historyFiles = new Map<string, Promise<Candle[]>>();
-
-  /** A symbol's saved daily bars; empty when the file was never downloaded. */
-  const loadHistoryFile = (symbol: string): Promise<Candle[]> => {
-    const cached = historyFiles.get(symbol);
-    if (cached) return cached;
-    const load = (async () => {
-      const response = await doFetch(`${historyBaseUrl}/${symbol}.json`);
-      // A dev server answers a missing file with index.html and a 200.
-      const isJson = response.headers.get("content-type")?.includes("json");
-      if (response.status === 404 || (response.ok && !isJson)) {
-        console.info(`[binance] no history file for ${symbol}; see \`pnpm run fetch:history\``);
-        return [];
-      }
-      if (!response.ok) throw new Error(`History file failed: ${response.status}`);
-      const rows = (await response.json()) as DailyRow[];
-      return rows.map(([time, open, high, low, close, volume]) => ({ time, open, high, low, close, volume }));
-    })();
-    historyFiles.set(symbol, load);
-    // A failure is not remembered, so the next request tries again.
-    load.catch(() => historyFiles.delete(symbol));
-    return load;
-  };
-
-  const fetchOlder = async (request: CandleRequest & { limit: number; toMs: number }): Promise<Candle[]> => {
-    const older = SYMBOL_MAP[request.symbol]?.olderHistory;
-    if (!older) return [];
-    if ("pair" in older) return fetchKlines(spotKlineUrl(older.pair, request));
-    const days = await loadHistoryFile(request.symbol);
-    if (days.length === 0) return database?.load(request.symbol, request.timeframe, request) ?? [];
-    const bars = request.timeframe === "1w" ? dailyToWeekly(days) : days;
-    const fromMs = request.fromMs ?? 0;
-    return bars
-      .filter((c) => c.time * 1000 >= fromMs && c.time * 1000 < request.toMs)
-      .slice(-request.limit);
-  };
-
   return {
     getSymbols: () => Promise.resolve(names.map(symbolSpec)),
 
@@ -745,21 +663,7 @@ function createMarketFeed(
       const url = buildKlineUrl(request);
       if (!url) return [];
       trackKline(request);
-      const native = await fetchKlines(url);
-
-      const olderRequest = olderHistoryRequest(request, native);
-      if (!olderRequest) return native;
-      const source = SYMBOL_MAP[request.symbol]?.olderHistory?.label;
-      try {
-        const older = await fetchOlder(olderRequest);
-        return [...older.map((c) => ({ ...c, source })), ...native];
-      } catch (err) {
-        // The instrument's own bars are worth showing without the extension. A
-        // page with none must reject: empty would read as the end of history.
-        if (native.length === 0) throw err;
-        console.warn("[binance] older history unavailable", err);
-        return native;
-      }
+      return fetchKlines(url);
     },
 
     getQuote: async (symbol: string): Promise<Quote | null> => {

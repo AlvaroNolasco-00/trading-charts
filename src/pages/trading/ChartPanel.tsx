@@ -364,6 +364,17 @@ function paintServerVolume(live: LiveCandleData, barTime: Time, ctx: RtCtx): voi
   }
 }
 
+// No bars for this symbol and timeframe: remove the previous chart's, which are
+// kept on screen while loading and would otherwise pass for this symbol's.
+function clearCandles(ctx: RtCtx, loadKey: Ref<string>): void {
+  if (ctx.series.data().length === 0) return;
+  ctx.series.setData([]);
+  ctx.volume?.setData([]);
+  ctx.lastCandle.current = null;
+  loadKey.current = "";
+  ctx.setLegend(null);
+}
+
 // Primary: server-aggregated CandleUpdate (authoritative OHLCV).
 function applyServerCandle(live: LiveCandleData, ctx: RtCtx): void {
   const ts = toUnixSeconds(live.timestamp);
@@ -1824,6 +1835,11 @@ export function ChartPanel({
     latestLiveCandleRef.current = liveCandle;
   }, [liveCandle]);
 
+  useEffect(() => {
+    const series = candleSeriesRef.current;
+    if (series && chartData.length === 0) clearCandles(makeRtCtx(series), lastLoadKeyRef);
+  }, [chartData, makeRtCtx]);
+
   // Update candle data from server (historical fetch / periodic sync)
   useEffect(() => {
     const series = candleSeriesRef.current;
@@ -1924,6 +1940,7 @@ export function ChartPanel({
   // ── Chart plugin overlays ──────────────────────────────────
   // Re-runs when active plugins change or the chart is recreated (isDark /
   // symbol / timeframe), so primitives are always attached to the live series.
+  // Also when borrowed history arrives: the volume profile splits where it ends.
   const symbolCategory = symbolInfo?.category;
   useEffect(() => {
     if (!candleSeriesRef.current) return;
@@ -1933,10 +1950,16 @@ export function ChartPanel({
     attachPlugins(
       series,
       activePlugins,
-      { isDark, timeframe, symbolCategory, getVolumeSeries: () => volumeSeriesRef.current },
+      {
+        isDark,
+        timeframe,
+        symbolCategory,
+        getVolumeSeries: () => volumeSeriesRef.current,
+        historySourceTime,
+      },
       chartPluginsRef.current,
     );
-  }, [activePlugins, isDark, selectedSymbol, timeframe, symbolCategory]);
+  }, [activePlugins, isDark, selectedSymbol, timeframe, symbolCategory, historySourceTime]);
 
   // ── Live bid/ask price tracking lines ──────────────────────
   // applyBidAskLines moves the existing price lines in-place (applyOptions) or
