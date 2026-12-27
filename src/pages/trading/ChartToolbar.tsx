@@ -54,7 +54,7 @@ import {
   type IndicatorType,
 } from "../../lib/indicators.ts";
 import { groupSymbols } from "../../lib/symbol-groups.ts";
-import { HistoryLoginRow } from "./HistoryLoginRow.tsx";
+import { AccountButton } from "./AccountButton.tsx";
 import { cn } from "../../lib/utils.ts";
 import {
   type DrawingLine,
@@ -212,6 +212,8 @@ export function ChartToolbar({
           <span className="hidden md:inline">Compare</span>
         </button>
       )}
+
+      <AccountButton />
 
       {/* Session replay controls — disabled until the feature is QA'd */}
       {REPLAY_ENABLED && replayAccountId != null && <ReplayHUD accountId={replayAccountId} />}
@@ -445,7 +447,6 @@ export function SymbolPicker({
                   ))
                 )}
               </div>
-              <HistoryLoginRow />
             </div>
           </div>
 
@@ -486,7 +487,6 @@ export function SymbolPicker({
                 </section>
               ))}
             </div>
-            <HistoryLoginRow />
           </div>
         </>
       )}

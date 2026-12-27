@@ -17,7 +17,9 @@ major version is `0`, minor releases may contain breaking changes.
   `Candle.source`. A dashed line labelled with the source marks where they end, and the volume profile draws one
   profile per source, each with its own scale.
 - **Stock history on hosted builds.** Without the downloaded files, the stock history can be read
-  from your own Supabase project after signing in at the bottom of the symbol list.
+  from your own Supabase project by signed-in accounts.
+- **User accounts.** Adapters can offer sign-up and sign-in through the new optional `account`. An admin approves each
+  account from the account dialog in the toolbar. The Binance and live builds implement it with Supabase.
 - **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
 - **New instruments:** eBay (EBAY), MercadoLibre (MELI) and Anthropic (ANT), from Binance TradFi perpetuals. PAX Gold
   (PAXGUSD), from Binance spot, has gold prices back to August 2020; XAUUSD starts at its December 2025 listing.

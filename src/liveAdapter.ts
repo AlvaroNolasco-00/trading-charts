@@ -75,7 +75,11 @@ export async function createLiveAdapter(): Promise<OpenChartsAdapter> {
     return createBinancePaperAdapter();
   }
 
-  const demo = createDemoAdapter();
+  const { createSupabaseSession, supabaseConfigFromEnv } = await import(
+    "../examples/binance-adapter/supabase-session.ts"
+  );
+  const config = supabaseConfigFromEnv();
+  const demo = { ...createDemoAdapter(), account: config && createSupabaseSession(config).account };
   const hl = hlRef.current;
   if (source === "demo" || !hl) return demo;
   return {
@@ -83,5 +87,6 @@ export async function createLiveAdapter(): Promise<OpenChartsAdapter> {
     marketData: hl,
     trading: demo.trading,
     storage: demo.storage,
+    account: demo.account,
   };
 }
