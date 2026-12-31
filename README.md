@@ -804,13 +804,20 @@ has traded on Binance spot since August 2020.
 
 The live Binance adapter can also chart the real shares behind SPY, QQQ, NVDA,
 GOOGL, EBAY, MELI and ORCL, back to their first trading day. They are separate symbols
-(SPY.US, GOOGL.US and so on) with no live price and no trading. The 1h and 4h
+(SPY.US, GOOGL.US and so on) that cannot be traded. The 1h and 4h
 charts only cover the last two years, and there is nothing shorter. The bars come from Yahoo Finance and are not bundled, so download
 your own copy. Repeat it to add recent days, or after a stock split:
 
 ```bash
 pnpm run fetch:history
 ```
+
+From the day after the last downloaded one, their charts continue live with the
+bars of the Binance perpetual, in regular market hours only. Its price stays
+within about 0.1% of the share's. The volume of those bars is **estimated**: the
+perpetual trades under 1% of the shares' volume, so it is scaled by the ratio of
+the last ten saved sessions. On a typical day it is within 50% of the real one,
+and it gets worse over months. The next download replaces them with the shares' own.
 
 Where those files are not available, such as a hosted build, the same history
 can come from your own Supabase project. Set `VITE_SUPABASE_URL` and

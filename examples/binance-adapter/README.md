@@ -50,9 +50,15 @@ The stock and ETF perpetuals were listed long after the shares themselves.
 `stock-history.ts` adds the shares as symbols of their own, such as `GOOGL.US`,
 from the bars that `pnpm run fetch:history` saves to `public/history`: daily
 ones, grouped into weeks for `1w`, and hourly ones for the last two years,
-grouped into `4h` from each session's open. They are not joined to the perpetual because the
-volumes are not comparable. A symbol is listed only if its file is there or a
-database is configured.
+grouped into `4h` from each session's open. A symbol is listed only if its file
+is there or a database is configured.
+
+`stock-tail.ts` continues them from the day after the last saved one with the
+perpetual's bars, live. It keeps only the regular sessions of Binance's
+`tradingSchedule` (holidays and early closes included, for a week back and
+ahead; New York weekday hours beyond that). The perpetual trades under 1% of the
+shares' volume, so theirs is estimated with the ratio of the last ten saved
+sessions. That ratio can halve or double within months: refresh the history often.
 
 ### History from your own database
 

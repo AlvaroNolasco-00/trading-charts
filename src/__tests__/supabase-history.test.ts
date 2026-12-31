@@ -167,7 +167,7 @@ describe("stock history from the user's database", () => {
       [Date.UTC(2026, 2, 9) / 1000, 11],
       [Date.UTC(2026, 2, 16) / 1000, 12],
     ]);
-    const query = calls.at(-1)!;
+    const query = calls.find((c) => c.url.searchParams.get("tf") === "eq.1w")!;
     expect(query.url.searchParams.get("simbolo")).toBe("eq.NVDA");
     expect(query.url.searchParams.get("tf")).toBe("eq.1w");
     expect(query.url.searchParams.get("limit")).toBe("300");

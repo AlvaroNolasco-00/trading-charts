@@ -9,6 +9,7 @@ import type {
 } from "../../src/adapter/types.ts";
 import type { Candle, Symbol } from "../../src/services/schemas.ts";
 import { createStockHistory, STOCK_HISTORY } from "./stock-history.ts";
+import { createStockTail } from "./stock-tail.ts";
 import { createSupabaseHistory } from "./supabase-history.ts";
 import { createSupabaseSession, type SupabaseSession, supabaseConfigFromEnv } from "./supabase-session.ts";
 import { withAccount } from "./supabase-storage.ts";
@@ -41,9 +42,14 @@ type BinanceMarket = "spot" | "futures" | "alpha";
  * are only listed as TradFi perpetuals on futures. Ondo tokenized stocks are
  * only listed on Binance Alpha, which is polled over REST, so it has no `ws`.
  */
-const ENDPOINTS: Record<BinanceMarket, { rest: string; ws: string }> = {
+const ENDPOINTS: Record<BinanceMarket, { rest: string; ws: string; klineWs?: string }> = {
   spot: { rest: "https://api.binance.com/api/v3", ws: "wss://stream.binance.com:9443/stream" },
-  futures: { rest: "https://fapi.binance.com/fapi/v1", ws: "wss://fstream.binance.com/stream" },
+  futures: {
+    rest: "https://fapi.binance.com/fapi/v1",
+    ws: "wss://fstream.binance.com/public/stream",
+    // The route above accepts kline subscriptions but never sends a bar.
+    klineWs: "wss://fstream.binance.com/market/stream",
+  },
   alpha: { rest: "https://www.binance.com/bapi/defi/v1/public/alpha-trade", ws: "" },
 };
 
@@ -289,7 +295,9 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
   const SocketImpl = options.webSocketImpl ?? globalThis.WebSocket;
 
   const shares = names.filter((name) => name in STOCK_HISTORY);
-  const live = createLiveMarketData(names.filter((name) => name in SYMBOL_MAP), doFetch, SocketImpl);
+  // The shares' latest bars come from their perpetual, listed or not.
+  const liveNames = new Set(names.map((name) => STOCK_HISTORY[name]?.ticker ?? name));
+  const live = createLiveMarketData([...liveNames], doFetch, SocketImpl);
   if (shares.length === 0) return live;
 
   const history = createStockHistory(
@@ -297,6 +305,7 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
     options.historyBaseUrl ?? `${import.meta.env.BASE_URL}history`,
     options.session && createSupabaseHistory(options.session),
   );
+  const tail = createStockTail(history, live, doFetch);
 
   return {
     ...live,
@@ -305,8 +314,13 @@ export function createBinanceMarketData(options: BinanceOptions = {}): MarketDat
       return names.filter((_, i) => available[i]).map(symbolSpec);
     },
     getCandles: (request) =>
-      request.symbol in STOCK_HISTORY ? history.getCandles(request) : live.getCandles(request),
-    // The shares have no live price, so they can be charted but not traded.
+      request.symbol in STOCK_HISTORY ? tail.getCandles(request) : live.getCandles(request),
+    subscribe: (handler) =>
+      live.subscribe((event) => {
+        handler(event);
+        for (const sharesEvent of tail.eventsFrom(event)) handler(sharesEvent);
+      }),
+    // Without a quote of their own the shares can be charted but not traded.
     getQuote: (symbol) =>
       symbol in STOCK_HISTORY ? Promise.resolve(null) : (live.getQuote?.(symbol) ?? Promise.resolve(null)),
   };
@@ -500,7 +514,70 @@ function createAlphaFeed(names: string[], doFetch: typeof fetch): MarketDataSour
   };
 }
 
-/** Live data for the symbols of one Binance market (spot or futures), over one socket. */
+/**
+ * Bars of a market that streams them on a route of their own. Opened with the
+ * first charted bar; `streams` is the caller's list and may change at any time.
+ */
+function createKlineSocket(
+  url: string,
+  streams: readonly string[],
+  SocketImpl: typeof WebSocket,
+  onMessage: (message: MessageEvent) => void,
+) {
+  let socket: WebSocket | null = null;
+  let opened = false;
+  let running = false;
+  let attempt = 0;
+  let requestId = 0;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+
+  const send = (method: "SUBSCRIBE" | "UNSUBSCRIBE", params: readonly string[]) => {
+    if (!socket) open();
+    else if (opened) socket.send(JSON.stringify({ method, params, id: ++requestId }));
+  };
+
+  const open = () => {
+    if (!running || socket || timer || streams.length === 0) return;
+    const current = new SocketImpl(`${url}?streams=${streams.join("/")}`);
+    socket = current;
+    current.onopen = () => {
+      if (socket !== current) return;
+      attempt = 0;
+      opened = true;
+      // The list may have changed while connecting.
+      send("SUBSCRIBE", streams);
+    };
+    current.onmessage = onMessage;
+    current.onclose = () => {
+      if (socket !== current) return;
+      socket = null;
+      opened = false;
+      timer = setTimeout(() => {
+        timer = null;
+        open();
+      }, Math.min(30_000, 1_000 * 2 ** attempt++));
+    };
+  };
+
+  return {
+    send,
+    connect: () => {
+      running = true;
+      open();
+    },
+    disconnect: () => {
+      running = false;
+      if (timer) clearTimeout(timer);
+      timer = null;
+      const current = socket;
+      socket = null;
+      opened = false;
+      current?.close();
+    },
+  };
+}
+
+/** Live data for the symbols of one Binance market (spot or futures). */
 function createMarketFeed(
   names: string[],
   market: BinanceMarket,
@@ -527,6 +604,10 @@ function createMarketFeed(
   let requestId = 0;
 
   const send = (method: "SUBSCRIBE" | "UNSUBSCRIBE", params: string[]) => {
+    if (klineSocket) {
+      klineSocket.send(method, params);
+      return;
+    }
     if (!socket || !socketOpen || params.length === 0) return;
     try {
       socket.send(JSON.stringify({ method, params, id: ++requestId }));
@@ -574,6 +655,35 @@ function createMarketFeed(
     }
   };
 
+  const onMessage = (message: MessageEvent) => {
+    try {
+      const payload = JSON.parse(String(message.data)) as {
+        data?: { e?: string; s?: string; b?: string; a?: string; k?: BinanceKlineFrame };
+      };
+      const data = payload.data;
+      if (data?.e === "kline" && data.k) {
+        const event = klineFrameToEvent(data.k);
+        if (event) emit(event);
+        return;
+      }
+      if (!data?.s || data.b == null || data.a == null) return;
+      const symbol = fromBinancePair(data.s);
+      if (!symbol) return;
+      emit({
+        type: "tick",
+        symbol,
+        bid: Number(data.b),
+        ask: Number(data.a),
+        timestamp: Date.now(),
+      });
+    } catch {
+      // A malformed frame is not worth tearing the stream down for.
+    }
+  };
+
+  const { klineWs } = ENDPOINTS[market];
+  const klineSocket = klineWs ? createKlineSocket(klineWs, klineStreams, SocketImpl, onMessage) : null;
+
   const open = () => {
     if (socket || names.length === 0) return;
     closedByUs = false;
@@ -586,34 +696,10 @@ function createMarketFeed(
       socketOpen = true;
       setState("connected");
       // Also restores the charted klines after a reconnect.
-      send("SUBSCRIBE", [...klineStreams]);
+      if (!klineSocket) send("SUBSCRIBE", [...klineStreams]);
     };
 
-    socket.onmessage = (message: MessageEvent) => {
-      try {
-        const payload = JSON.parse(String(message.data)) as {
-          data?: { e?: string; s?: string; b?: string; a?: string; k?: BinanceKlineFrame };
-        };
-        const data = payload.data;
-        if (data?.e === "kline" && data.k) {
-          const event = klineFrameToEvent(data.k);
-          if (event) emit(event);
-          return;
-        }
-        if (!data?.s || data.b == null || data.a == null) return;
-        const symbol = fromBinancePair(data.s);
-        if (!symbol) return;
-        emit({
-          type: "tick",
-          symbol,
-          bid: Number(data.b),
-          ask: Number(data.a),
-          timestamp: Date.now(),
-        });
-      } catch {
-        // A malformed frame is not worth tearing the stream down for.
-      }
-    };
+    socket.onmessage = onMessage;
 
     socket.onclose = () => {
       socket = null;
@@ -677,10 +763,14 @@ function createMarketFeed(
       };
     },
 
-    connect: () => open(),
+    connect: () => {
+      open();
+      klineSocket?.connect();
+    },
 
     disconnect: () => {
       closedByUs = true;
+      klineSocket?.disconnect();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       reconnectTimer = null;
       socket?.close();

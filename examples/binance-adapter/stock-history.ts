@@ -8,20 +8,20 @@ import type { createSupabaseHistory } from "./supabase-history.ts";
  * markets trade very different volumes, so mixing them in one chart misleads.
  *
  * The bars come from the files that `pnpm run fetch:history` saves, or from the
- * user's own database. There is no live price: they end at the last download.
+ * user's own database. They end at the last download; stock-tail.ts adds the rest.
  * Yahoo serves hourly bars for the last two years only, so 1h and 4h start later.
  */
 export const STOCK_HISTORY: Record<
   string,
   { ticker: string; label: string; tickSize: number; category: string }
 > = {
-  "SPY.US": { ticker: "SPY", label: "S&P 500 ETF shares (1h+)", tickSize: 0.01, category: "INDICES" },
-  "QQQ.US": { ticker: "QQQ", label: "Nasdaq-100 ETF shares (1h+)", tickSize: 0.01, category: "INDICES" },
-  "NVDA.US": { ticker: "NVDA", label: "NVIDIA shares (1h+)", tickSize: 0.01, category: "STOCKS" },
-  "GOOGL.US": { ticker: "GOOGL", label: "Alphabet shares (1h+)", tickSize: 0.01, category: "STOCKS" },
-  "EBAY.US": { ticker: "EBAY", label: "eBay shares (1h+)", tickSize: 0.01, category: "STOCKS" },
-  "MELI.US": { ticker: "MELI", label: "MercadoLibre shares (1h+)", tickSize: 0.01, category: "STOCKS" },
-  "ORCL.US": { ticker: "ORCL", label: "Oracle shares (1h+)", tickSize: 0.01, category: "STOCKS" },
+  "SPY.US": { ticker: "SPY", label: "S&P 500 ETF shares + Binance (1h+)", tickSize: 0.01, category: "INDICES" },
+  "QQQ.US": { ticker: "QQQ", label: "Nasdaq-100 ETF shares + Binance (1h+)", tickSize: 0.01, category: "INDICES" },
+  "NVDA.US": { ticker: "NVDA", label: "NVIDIA shares + Binance (1h+)", tickSize: 0.01, category: "STOCKS" },
+  "GOOGL.US": { ticker: "GOOGL", label: "Alphabet shares + Binance (1h+)", tickSize: 0.01, category: "STOCKS" },
+  "EBAY.US": { ticker: "EBAY", label: "eBay shares + Binance (1h+)", tickSize: 0.01, category: "STOCKS" },
+  "MELI.US": { ticker: "MELI", label: "MercadoLibre shares + Binance (1h+)", tickSize: 0.01, category: "STOCKS" },
+  "ORCL.US": { ticker: "ORCL", label: "Oracle shares + Binance (1h+)", tickSize: 0.01, category: "STOCKS" },
 };
 
 /** One saved file, and how its bars become those of a timeframe. */
@@ -42,11 +42,14 @@ const PROBE_TIMEOUT_MS = 5_000;
 /** One bar in a `public/history` file: open time (s, UTC), OHLC, volume. */
 export type HistoryRow = [number, number, number, number, number, number];
 
-const DAY_S = 86_400;
+export const DAY_S = 86_400;
 const FOUR_HOURS_S = 4 * 3_600;
 
+/** Bars to return for a request, within the 1000 that Binance also allows. */
+export const clampLimit = (limit = 500) => Math.min(1000, Math.max(1, Math.floor(limit)));
+
 /** Merge consecutive bars that share the open time `openOf` gives them. */
-function groupBars(bars: readonly Candle[], openOf: (bar: Candle) => number): Candle[] {
+export function groupBars(bars: readonly Candle[], openOf: (bar: Candle) => number): Candle[] {
   const groups: Candle[] = [];
   for (const bar of bars) {
     const time = openOf(bar);
@@ -131,12 +134,23 @@ export function createStockHistory(
       }
     },
 
+    /** The newest bars, about two weeks, of the kind a timeframe is built from: hours or days. */
+    recent: async (symbol: string, timeframe: string): Promise<Candle[]> => {
+      const stock = STOCK_HISTORY[symbol];
+      const source = SOURCES[timeframe];
+      if (!stock || !source) return [];
+      const saved = await loadFile(`${stock.ticker}${source.suffix}`);
+      const [base, limit] = source.suffix === "_1h" ? ["1h", 70] : ["1d", 10];
+      if (saved.length > 0) return saved.slice(-limit);
+      return (await database?.load(stock.ticker, base, { limit, toMs: Date.now() })) ?? [];
+    },
+
     getCandles: async (request: CandleRequest): Promise<Candle[]> => {
       const stock = STOCK_HISTORY[request.symbol];
       const source = SOURCES[request.timeframe];
       if (!stock || !source) return [];
       const range = {
-        limit: Math.min(1000, Math.max(1, Math.floor(request.limit ?? 500))),
+        limit: clampLimit(request.limit),
         fromMs: request.fromMs,
         toMs: request.toMs ?? Date.now(),
       };

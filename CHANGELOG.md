@@ -11,7 +11,7 @@ major version is `0`, minor releases may contain breaking changes.
 
 - **Longer stock history on the Binance adapter.** `pnpm run fetch:history` downloads the bars of the shares behind
   SPY, QQQ, NVDA, GOOGL, EBAY, MELI and ORCL. They are listed as their own symbols (SPY.US, GOOGL.US…), with daily and
-  weekly charts back to their first trading day, 1h and 4h charts for the last two years, and no live price. The
+  weekly charts back to their first trading day, and 1h and 4h charts for the last two years. The
   perpetuals show only Binance's bars.
 - **Borrowed history.** An adapter can extend an instrument with another one's bars through the new optional
   `Candle.source`. A dashed line labelled with the source marks where they end, and the volume profile draws one
@@ -23,6 +23,8 @@ major version is `0`, minor releases may contain breaking changes.
 - **Drawings and chart settings follow the account.** Approved accounts see the same drawings, indicators, colors and
   plugins on every device, updated on sign-in and on returning to the app. Drawings already on the device move to the
   account, and edits made without network are merged later.
+- **Live shares.** SPY.US, GOOGL.US and the other shares continue after their last downloaded day with the live
+  bars of the Binance perpetual, in regular market hours only and with an estimated volume.
 - **Logarithmic price scale.** A Log button in the chart toolbar and a toggle in chart settings switch the price
   axis; the choice is saved with the chart preferences and templates.
 - **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
@@ -67,6 +69,7 @@ major version is `0`, minor releases may contain breaking changes.
 - Quick edits to drawings could overwrite each other when the storage driver is slow.
 - A symbol with no candles for the chosen timeframe kept showing the previous symbol's.
 - A symbol without a quote was drawn with a price of zero.
+- The forming bar of Binance futures symbols (gold, SPY, NVDA…) never received its traded volume and range.
 
 ## [0.3.0] — 2026-09-21
 
