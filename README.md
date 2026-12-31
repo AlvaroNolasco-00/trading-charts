@@ -89,6 +89,7 @@ a theme, a bug report or a docs fix — see
   saveable **chart templates** — all persisted to `localStorage`.
 - On touch screens a long press places the crosshair, dragging moves it and a tap
   dismisses it; the **⋯** button opens the chart menu at the crosshair price.
+  Swiping over drawings pans the chart: tap one to select it, then drag to move it.
 
 ### 📐 Indicators
 SMA, EMA, RSI, MACD, Bollinger Bands, ATR, Stochastic and VWAP, added from the
