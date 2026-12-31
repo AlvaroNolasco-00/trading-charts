@@ -54,6 +54,8 @@ major version is `0`, minor releases may contain breaking changes.
 - Order confirmation accepts optional adapter-supplied detail rows.
 - On touch screens a long press now places the crosshair instead of opening the chart menu, which has its own
   **⋯** button at the bottom left of the chart.
+- On touch screens, dragging or holding over a drawing now moves the chart or places the crosshair. A tap selects the
+  drawing, and only a selected, unlocked drawing can be dragged.
 
 ### Removed
 

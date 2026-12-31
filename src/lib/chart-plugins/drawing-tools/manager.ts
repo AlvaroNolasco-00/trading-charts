@@ -29,6 +29,10 @@ const SNAP_ANCHOR_PX = 8;
 const TOUCH_HIT_SCALE = 2;
 const LONG_PRESS_MS = 500;
 const LONG_PRESS_CANCEL_PX = 10;
+// A touch counts as a tap within these limits. They match the ones Lightweight
+// Charts uses to start panning and to place the crosshair on a long press.
+const TAP_SLOP_PX = 5;
+const TAP_MAX_MS = 240;
 
 // TradingView keyboard shortcuts (Alt+key, matched on physical key code).
 const TOOL_SHORTCUTS: Record<string, DrawingTool> = {
@@ -105,7 +109,6 @@ interface DragState {
   /** Other selected drawings that move together on body drags. */
   group: GroupMember[];
   moved: boolean;
-  isTouch: boolean;
 }
 
 interface PlacingState {
@@ -136,10 +139,13 @@ export interface DrawingToolsManagerOptions {
  * Placement: arm a tool, then click-move-click or press-drag-release with a
  * live preview (Elliott counts take one click per pivot). Editing: hover highlights, drag anchors or bodies (Shift =
  * 45° snap, magnet = OHLC snap), shift-click multi-selects and body drags
- * move the whole group, Delete removes the selection, Escape cancels. Touch
- * gets scaled hit targets, drag support, and long-press for settings.
- * Pointer-down events that land on a drawing are stopped in the capture
- * phase so the chart never pans underneath a drag.
+ * move the whole group, Delete removes the selection, Escape cancels.
+ * Pointer-down events that start a drag are stopped in the capture phase so
+ * the chart never pans underneath it.
+ *
+ * Touch gets scaled hit targets, but a finger only grabs a drawing that is
+ * already selected (drag to move, long-press for settings). Anywhere else the
+ * gesture belongs to the chart, and a tap selects.
  */
 export class DrawingToolsManager {
   private readonly chart: IChartApi;
@@ -162,6 +168,9 @@ export class DrawingToolsManager {
   private magnetMode: MagnetMode = "none";
   private stayInMode = false;
   private longPress: { timer: number; id: string; startPos: Pt } | null = null;
+  // A touch left to the chart that selects `id` (null = clears) if it is a tap.
+  private touchTap: { id: string | null; startPos: Pt; startedAt: number } | null = null;
+  private lastPointerType = "mouse";
   // The measure tool is a throwaway gesture: its result lingers as a preview
   // (never committed/persisted) until the next pointer-down or Escape.
   private measureResult: DrawingLine | null = null;
@@ -181,6 +190,7 @@ export class DrawingToolsManager {
     this.primitive.setIntervalSec(opts.intervalSec);
     this.primitive.setAccountEquity(opts.accountEquity ?? 0);
     this.series.attachPrimitive(this.primitive);
+    this.container.addEventListener("pointerdown", this.handlePointerDown, true);
     this.container.addEventListener("mousedown", this.handleMouseDown, true);
     this.container.addEventListener("dblclick", this.handleDblClick);
     this.container.addEventListener("contextmenu", this.handleContextMenu);
@@ -198,6 +208,7 @@ export class DrawingToolsManager {
 
   destroy(): void {
     this.clearLongPress();
+    this.container.removeEventListener("pointerdown", this.handlePointerDown, true);
     this.container.removeEventListener("mousedown", this.handleMouseDown, true);
     this.container.removeEventListener("dblclick", this.handleDblClick);
     this.container.removeEventListener("contextmenu", this.handleContextMenu);
@@ -374,6 +385,10 @@ export class DrawingToolsManager {
 
   // ── Mouse handlers ─────────────────────────────────────────────────
 
+  private handlePointerDown = (e: PointerEvent): void => {
+    this.lastPointerType = e.pointerType;
+  };
+
   private handleMouseDown = (e: MouseEvent): void => {
     if (e.button !== 0) return;
     const pos = this.eventPos(e);
@@ -383,7 +398,7 @@ export class DrawingToolsManager {
       this.placementStart(pos, e);
       return;
     }
-    this.selectionStart(pos, e, false);
+    this.selectionStart(pos, e);
   };
 
   private handleMouseMove = (e: MouseEvent): void => {
@@ -428,6 +443,9 @@ export class DrawingToolsManager {
     if (!pos) return;
     const hit = hitTest(this.resolveAll(), pos);
     if (!hit) return;
+    // Android fires contextmenu on long press, which is the crosshair gesture
+    // unless the finger is on the selected drawing.
+    if (this.lastPointerType === "touch" && !this.isTouchDraggable(hit.id)) return;
     e.preventDefault();
     e.stopPropagation();
     if (!this.selectedIds.includes(hit.id)) this.select([hit.id]);
@@ -437,7 +455,11 @@ export class DrawingToolsManager {
   // ── Touch handlers ─────────────────────────────────────────────────
 
   private handleTouchStart = (e: TouchEvent): void => {
-    if (e.touches.length !== 1) return; // pinch / two-finger → chart
+    this.touchTap = null;
+    if (e.touches.length !== 1) {
+      this.clearLongPress();
+      return; // pinch / two-finger → chart
+    }
     const t = e.touches[0]!;
     const pos = this.posFromClient(t.clientX, t.clientY);
     if (!pos) return;
@@ -445,15 +467,31 @@ export class DrawingToolsManager {
       this.placementStart(pos, evtFromTouch(e));
       return;
     }
-    const hit = this.selectionStart(pos, evtFromTouch(e), true);
-    if (hit) this.startLongPress(hit.id, pos);
+    const entries = this.resolveAll();
+    const hit = hitTest(entries, pos, TOUCH_HIT_SCALE);
+    if (!hit || !this.isTouchDraggable(hit.id)) {
+      this.touchTap = { id: hit?.id ?? null, startPos: pos, startedAt: e.timeStamp };
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    this.beginDrag(hit, pos, entries);
+    this.startLongPress(hit.id, pos);
   };
+
+  /** Locked drawings cannot move, so a finger on one pans even when selected. */
+  private isTouchDraggable(id: string): boolean {
+    return this.selectedIds.includes(id) && !this.drawings.find((d) => d.id === id)?.locked;
+  }
 
   private handleTouchMove = (e: TouchEvent): void => {
     if (e.touches.length !== 1) return;
     const t = e.touches[0]!;
     const pos = this.posFromClient(t.clientX, t.clientY);
     this.cancelLongPressIfMoved(pos);
+    if (this.touchTap && (!pos || dist(pos, this.touchTap.startPos) > TAP_SLOP_PX)) {
+      this.touchTap = null;
+    }
     if (this.drag) {
       e.preventDefault(); // keep the page/chart from scrolling mid-drag
       if (pos) this.dragMove(pos, false);
@@ -464,14 +502,27 @@ export class DrawingToolsManager {
 
   private handleTouchEnd = (e: TouchEvent): void => {
     this.clearLongPress();
+    const tap = this.touchTap;
+    this.touchTap = null;
     if (this.drag) {
       this.endDrag();
+      return;
+    }
+    if (tap) {
+      this.finishTap(tap, e);
       return;
     }
     if (!this.placing) return;
     const t = e.changedTouches[0];
     this.maybeCommitPlacement(t ? this.posFromClient(t.clientX, t.clientY) : null, false);
   };
+
+  private finishTap(tap: { id: string | null; startedAt: number }, e: TouchEvent): void {
+    if (e.type === "touchcancel" || e.timeStamp - tap.startedAt > TAP_MAX_MS) return;
+    // The emulated mouse press has tighter tolerances and could deselect again.
+    if (tap.id && e.cancelable) e.preventDefault();
+    this.setSelection(tap.id ? [tap.id] : []);
+  }
 
   private startLongPress(id: string, pos: Pt): void {
     this.clearLongPress();
@@ -739,22 +790,21 @@ export class DrawingToolsManager {
 
   // ── Selection & dragging ───────────────────────────────────────────
 
-  private selectionStart(pos: Pt, e: TakeoverEvt, isTouch: boolean): Hit | null {
+  private selectionStart(pos: Pt, e: TakeoverEvt): void {
     const entries = this.resolveAll();
-    const hit = hitTest(entries, pos, isTouch ? TOUCH_HIT_SCALE : 1);
+    const hit = hitTest(entries, pos);
     if (!hit) {
       if (!e.shiftKey) this.select([]);
-      return null;
+      return;
     }
     e.preventDefault();
     e.stopPropagation();
     if (e.shiftKey) {
       this.toggleSelection(hit.id);
-      return hit;
+      return;
     }
     if (!this.selectedIds.includes(hit.id)) this.select([hit.id]);
-    this.beginDrag(hit, pos, entries, isTouch);
-    return hit;
+    this.beginDrag(hit, pos, entries);
   }
 
   private toggleSelection(id: string): void {
@@ -764,7 +814,7 @@ export class DrawingToolsManager {
     this.select(next);
   }
 
-  private beginDrag(hit: Hit, pos: Pt, entries: ResolvedEntry[], isTouch: boolean): void {
+  private beginDrag(hit: Hit, pos: Pt, entries: ResolvedEntry[]): void {
     const origin = this.drawings.find((d) => d.id === hit.id);
     const originEntry = entries.find((en) => en.d.id === hit.id);
     // Locked drawings are selectable (so they can be unlocked) but never drag.
@@ -778,7 +828,6 @@ export class DrawingToolsManager {
       originEntry,
       group,
       moved: false,
-      isTouch,
     };
     // Resizing keeps the directional arrow; moving the body shows grabbing.
     this.applyCursor(hit.region.kind === "point" ? (hit.region.cursor ?? "grabbing") : "grabbing");
