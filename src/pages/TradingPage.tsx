@@ -278,6 +278,8 @@ export function TradingPage() {
         onScreenshot={(mode) => screenshotRef.current?.(mode)}
         compareOpen={showCompare}
         onToggleCompare={toggleCompare}
+        logScale={chartPrefs.logScale}
+        onToggleLogScale={() => updateChartPreferences({ logScale: !chartPrefs.logScale })}
       />
 
       <MarketClosedBanner symbolInfo={symbolInfo} />

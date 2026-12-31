@@ -24,7 +24,7 @@ const API = "https://query1.finance.yahoo.com/v8/finance/chart";
 const DAY = 86_400;
 
 // Must match the tickers of STOCK_HISTORY in examples/binance-adapter/stock-history.ts.
-const SYMBOLS = ["SPY", "QQQ", "NVDA", "GOOGL", "EBAY", "MELI"];
+const SYMBOLS = ["SPY", "QQQ", "NVDA", "GOOGL", "EBAY", "MELI", "ORCL"];
 
 const round = (n) => Math.round(n * 1e4) / 1e4;
 

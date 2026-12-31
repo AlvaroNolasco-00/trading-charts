@@ -71,6 +71,8 @@ const SYMBOL_MAP: Record<
   DOTUSD: { pair: "DOTUSDT", label: "Polkadot", tickSize: 0.001 },
   LTCUSD: { pair: "LTCUSDT", label: "Litecoin", tickSize: 0.01 },
   QNTUSD: { pair: "QNTUSDT", label: "Quant", tickSize: 0.01 },
+  RUNEUSD: { pair: "RUNEUSDT", label: "THORChain", tickSize: 0.001 },
+  HBARUSD: { pair: "HBARUSDT", label: "Hedera", tickSize: 0.00001 },
   XAUUSD: {
     pair: "XAUUSDT",
     label: "Gold",
@@ -123,6 +125,7 @@ const SYMBOL_MAP: Record<
     market: "futures",
     category: "STOCKS",
   },
+  ORCL: { pair: "ORCLUSDT", label: "Oracle", tickSize: 0.01, market: "futures", category: "STOCKS" },
   ANT: { pair: "ANTUSDT", label: "Anthropic", tickSize: 0.01, market: "futures", category: "STOCKS" },
   // Alpha names markets by token id: ALPHA_692 is NVDAon (Ondo tokenized NVIDIA).
   NVDAONUSD: { pair: "ALPHA_692USDT", label: "NVIDIA (Ondo)", tickSize: 0.01, market: "alpha", category: "STOCKS" },

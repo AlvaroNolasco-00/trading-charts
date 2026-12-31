@@ -23,6 +23,14 @@ describe("chart preferences: active indicators", () => {
     expect(getChartPreferencesFromStorage().activeIndicators).toEqual([]);
   });
 
+  it("defaults the price scale to linear and persists the logarithmic toggle", () => {
+    expect(getChartPreferencesFromStorage().logScale).toBe(false);
+    updateChartPreferences({ logScale: true });
+    expect(getChartPreferencesFromStorage().logScale).toBe(true);
+    updateChartPreferences({ logScale: false });
+    expect(getChartPreferencesFromStorage().logScale).toBe(false);
+  });
+
   it("keeps other preferences when the selection changes", () => {
     updateChartPreferences({ activePlugins: ["volume-profile"] });
     updateChartPreferences({ activeIndicators: ["MACD"] });

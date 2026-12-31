@@ -46,6 +46,7 @@ const TABS: Array<{ id: TabId; label: string; icon: ReactNode }> = [
 /** Per-tab "Reset to defaults" payloads. Events tab has none (plugin-driven). */
 const RESET_BY_TAB: Partial<Record<TabId, Partial<ChartPreferences>>> = {
   appearance: {
+    logScale: false,
     showWicks: true,
     showCandleBorders: true,
     showVolume: false,
@@ -217,6 +218,12 @@ function AppearanceTab({ prefs }: { prefs: ChartPreferences }) {
         onChange={(v) => set({ showCandleBorders: v })}
       />
       <SectionTitle>Chart elements</SectionTitle>
+      <ToggleRow
+        label="Logarithmic scale"
+        hint="Use logarithmic price spacing instead of linear"
+        checked={prefs.logScale}
+        onChange={(v) => set({ logScale: v })}
+      />
       <ToggleRow
         label="Volume"
         hint="Histogram at the bottom of the chart"
