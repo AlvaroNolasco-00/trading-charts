@@ -10,7 +10,7 @@ major version is `0`, minor releases may contain breaking changes.
 ### Added
 
 - **Longer stock history on the Binance adapter.** `pnpm run fetch:history` downloads the bars of the shares behind
-  SPY, QQQ, NVDA, GOOGL, EBAY and MELI. They are listed as their own symbols (SPY.US, GOOGL.US…), with daily and
+  SPY, QQQ, NVDA, GOOGL, EBAY, MELI and ORCL. They are listed as their own symbols (SPY.US, GOOGL.US…), with daily and
   weekly charts back to their first trading day, 1h and 4h charts for the last two years, and no live price. The
   perpetuals show only Binance's bars.
 - **Borrowed history.** An adapter can extend an instrument with another one's bars through the new optional
@@ -24,8 +24,9 @@ major version is `0`, minor releases may contain breaking changes.
   plugins on every device, updated on sign-in and on returning to the app. Drawings already on the device move to the
   account, and edits made without network are merged later.
 - **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
-- **New instruments:** eBay (EBAY), MercadoLibre (MELI) and Anthropic (ANT), from Binance TradFi perpetuals. PAX Gold
-  (PAXGUSD), from Binance spot, has gold prices back to August 2020; XAUUSD starts at its December 2025 listing.
+- **New instruments:** eBay (EBAY), MercadoLibre (MELI), Oracle (ORCL) and Anthropic (ANT), from Binance TradFi
+  perpetuals. PAX Gold (PAXGUSD), from Binance spot, has gold prices back to August 2020; XAUUSD starts at its
+  December 2025 listing. THORChain (RUNEUSD) and Hedera (HBARUSD) come from Binance spot too.
 - **Hyperliquid broker.** `createHyperliquidAdapter()` composes live market data (including HIP-3 markets),
   non-custodial trading with a browser-held agent key, and account-scoped storage. It passes the adapter
   conformance suite for market data. Setting `VITE_HL_BUILDER_ADDRESS` makes it the default backend of the

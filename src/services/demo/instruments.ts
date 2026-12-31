@@ -39,6 +39,8 @@ export const DEMO_SYMBOLS: Symbol[] = [
   crypto("DOTUSD", "Polkadot", 0.001),
   crypto("LTCUSD", "Litecoin", 0.01),
   crypto("QNTUSD", "Quant", 0.01),
+  crypto("RUNEUSD", "THORChain", 0.001),
+  crypto("HBARUSD", "Hedera", 0.00001),
   // Binance TradFi perpetuals: gold, and ETFs tracking the S&P 500 / Nasdaq-100.
   instrument("XAUUSD", "Gold", 0.01, "COMMODITIES"),
   // Gold-backed token on Binance spot, with a longer history than the perpetual.
@@ -49,6 +51,7 @@ export const DEMO_SYMBOLS: Symbol[] = [
   instrument("GOOGL", "Alphabet (Google)", 0.01, "STOCKS"),
   instrument("EBAY", "eBay", 0.01, "STOCKS"),
   instrument("MELI", "MercadoLibre", 0.01, "STOCKS"),
+  instrument("ORCL", "Oracle", 0.01, "STOCKS"),
   instrument("ANT", "Anthropic", 0.01, "STOCKS"),
   // Binance Alpha: Ondo tokenized NVIDIA (NVDAon).
   instrument("NVDAONUSD", "NVIDIA (Ondo)", 0.01, "STOCKS"),

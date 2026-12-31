@@ -21,6 +21,7 @@ export const STOCK_HISTORY: Record<
   "GOOGL.US": { ticker: "GOOGL", label: "Alphabet shares (1h+)", tickSize: 0.01, category: "STOCKS" },
   "EBAY.US": { ticker: "EBAY", label: "eBay shares (1h+)", tickSize: 0.01, category: "STOCKS" },
   "MELI.US": { ticker: "MELI", label: "MercadoLibre shares (1h+)", tickSize: 0.01, category: "STOCKS" },
+  "ORCL.US": { ticker: "ORCL", label: "Oracle shares (1h+)", tickSize: 0.01, category: "STOCKS" },
 };
 
 /** One saved file, and how its bars become those of a timeframe. */
