@@ -87,7 +87,7 @@ describe("buildStreamUrl", () => {
       "wss://stream.binance.com:9443/stream?streams=btcusdt@bookTicker",
     );
     expect(buildStreamUrl(["BTCUSD", "XAUUSD"], "futures")).toBe(
-      "wss://fstream.binance.com/stream?streams=xauusdt@bookTicker",
+      "wss://fstream.binance.com/public/stream?streams=xauusdt@bookTicker",
     );
   });
 });
@@ -127,7 +127,7 @@ describe("createBinanceMarketData with spot and futures symbols", () => {
     source.connect?.();
     expect(sockets.map((s) => s.url)).toEqual([
       "wss://stream.binance.com:9443/stream?streams=btcusdt@bookTicker",
-      "wss://fstream.binance.com/stream?streams=xauusdt@bookTicker",
+      "wss://fstream.binance.com/public/stream?streams=xauusdt@bookTicker",
     ]);
 
     sockets[0]!.onopen?.();
@@ -333,7 +333,7 @@ describe("createBinanceMarketData live klines", () => {
     v: "1234.5",
   };
 
-  function setup() {
+  function setup(symbols = ["BTCUSD", "ETHUSD"]) {
     const sockets: FakeSocket[] = [];
     class FakeSocket {
       onopen: (() => void) | null = null;
@@ -348,7 +348,7 @@ describe("createBinanceMarketData live klines", () => {
     }
     const fetchImpl = vi.fn().mockResolvedValue({ ok: true, json: async () => [KLINE] }) as unknown as typeof fetch;
     const source = createBinanceMarketData({
-      symbols: ["BTCUSD", "ETHUSD"],
+      symbols,
       fetchImpl,
       webSocketImpl: FakeSocket as unknown as typeof WebSocket,
     });
@@ -405,6 +405,37 @@ describe("createBinanceMarketData live klines", () => {
       data: JSON.stringify({ stream: "btcusdt@kline_4h", data: { e: "kline", s: "BTCUSDT", k: KLINE_FRAME } }),
     });
     expect(seen).toEqual([expect.objectContaining({ type: "candle", symbol: "BTCUSD", volume: 1234.5 })]);
+  });
+
+  it("streams futures bars from a socket of their own, and reopens it", async () => {
+    vi.useFakeTimers();
+    try {
+      const { source, sockets, sent } = setup(["XAUUSD"]);
+      const seen: unknown[] = [];
+      source.subscribe((e) => seen.push(e));
+      source.connect?.();
+      expect(sockets).toHaveLength(1);
+      await source.getCandles({ symbol: "XAUUSD", timeframe: "4h" });
+      expect(sockets[1]!.url).toBe("wss://fstream.binance.com/market/stream?streams=xauusdt@kline_4h");
+      await source.getCandles({ symbol: "XAUUSD", timeframe: "1h" });
+      sockets[1]!.onopen?.();
+      expect(sent(1).at(-1)!.params).toEqual(["xauusdt@kline_4h", "xauusdt@kline_1h"]);
+      sockets[1]!.onmessage?.({
+        data: JSON.stringify({ data: { e: "kline", s: "XAUUSDT", k: { ...KLINE_FRAME, s: "XAUUSDT" } } }),
+      });
+      expect(seen).toEqual([expect.objectContaining({ type: "candle", symbol: "XAUUSD", volume: 1234.5 })]);
+
+      sockets[1]!.onclose?.();
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(sockets[2]!.url).toContain("xauusdt@kline_4h/xauusdt@kline_1h");
+      source.disconnect?.();
+      expect(sockets[2]!.close).toHaveBeenCalled();
+      sockets[2]!.onclose?.();
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(sockets).toHaveLength(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("drops the oldest kline beyond the cap and re-subscribes after a reconnect", async () => {
@@ -479,6 +510,8 @@ describe("shares behind the stock perpetuals", () => {
     const calls: string[] = [];
     const fetchImpl = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      // What continues the saved bars; stock-tail.test.ts covers it.
+      if (url.includes("interval=30m") || url.includes("tradingSchedule")) return Response.json([]);
       calls.push(`${init?.method ?? "GET"} ${url.startsWith("/") ? url : new URL(url).host}`);
       return url.startsWith("/history/")
         ? file()

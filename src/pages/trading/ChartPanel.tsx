@@ -1762,6 +1762,12 @@ export function ChartPanel({
     chartEpoch,
   ]);
 
+  // A symbol without quotes has no bid/ask lines: label its last price instead.
+  const hasQuote = tick !== undefined;
+  useEffect(() => {
+    candleSeriesRef.current?.applyOptions({ lastValueVisible: !hasQuote });
+  }, [hasQuote, chartEpoch]);
+
   useEffect(() => {
     volumeSeriesRef.current?.applyOptions({ visible: chartPrefs.showVolume });
   }, [chartPrefs.showVolume, chartEpoch]);
