@@ -30,6 +30,7 @@ import {
   Repeat,
   Rows3,
   Ruler,
+  Scale,
   Search,
   SlidersHorizontal,
   Spline,
@@ -115,6 +116,10 @@ export interface ChartToolbarProps {
   compareOpen?: boolean;
   /** Toggle the split view. Shows the Compare button when set. */
   onToggleCompare?: () => void;
+  /** Whether charts use a logarithmic price scale. */
+  logScale?: boolean;
+  /** Toggle between normal and logarithmic price scale. */
+  onToggleLogScale?: () => void;
 }
 
 /**
@@ -178,6 +183,8 @@ export function ChartToolbar({
   onScreenshot,
   compareOpen,
   onToggleCompare,
+  logScale = false,
+  onToggleLogScale,
 }: ChartToolbarProps) {
   const indicatorMenuRef = useRef<HTMLDivElement>(null);
   useDismiss(indicatorMenuRef, showIndicatorMenu, onToggleIndicatorMenu);
@@ -193,6 +200,22 @@ export function ChartToolbar({
 
       {/* Timeframe Selector — locked to 1m while a replay session is active */}
       <TimeframeDropdown timeframe={timeframe} onTimeframeChange={onTimeframeChange} disabled={isReplaying} />
+
+      {onToggleLogScale && (
+        <button
+          type="button"
+          onClick={onToggleLogScale}
+          aria-pressed={logScale}
+          title={logScale ? "Logarithmic scale: click for normal scale" : "Normal scale: click for logarithmic scale"}
+          className={cn(
+            "flex items-center gap-1 px-2 py-1 rounded text-xs shrink-0",
+            logScale ? "bg-primary/20 text-primary" : "hover:bg-secondary text-muted-foreground",
+          )}
+        >
+          <Scale className="h-3.5 w-3.5" />
+          <span>Log</span>
+        </button>
+      )}
 
       {/* Split view: a second chart beside the main one */}
       {onToggleCompare && (

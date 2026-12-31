@@ -23,6 +23,8 @@ major version is `0`, minor releases may contain breaking changes.
 - **Drawings and chart settings follow the account.** Approved accounts see the same drawings, indicators, colors and
   plugins on every device, updated on sign-in and on returning to the app. Drawings already on the device move to the
   account, and edits made without network are merged later.
+- **Logarithmic price scale.** A Log button in the chart toolbar and a toggle in chart settings switch the price
+  axis; the choice is saved with the chart preferences and templates.
 - **Symbol picker sections.** The list is grouped under Crypto, Stocks, Indices, Commodities and Forex headings.
 - **New instruments:** eBay (EBAY), MercadoLibre (MELI), Oracle (ORCL) and Anthropic (ANT), from Binance TradFi
   perpetuals. PAX Gold (PAXGUSD), from Binance spot, has gold prices back to August 2020; XAUUSD starts at its

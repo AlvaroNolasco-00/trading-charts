@@ -12,6 +12,7 @@ import {
   type ISeriesPrimitive,
   LineStyle,
   type LogicalRange,
+  PriceScaleMode,
   type SeriesMarker,
   type Time,
 } from "lightweight-charts";
@@ -1773,6 +1774,12 @@ export function ChartPanel({
       },
     });
   }, [chartPrefs.showGrid, chartEpoch]);
+
+  useEffect(() => {
+    chartRef.current?.priceScale("right").applyOptions({
+      mode: chartPrefs.logScale ? PriceScaleMode.Logarithmic : PriceScaleMode.Normal,
+    });
+  }, [chartPrefs.logScale, chartEpoch]);
 
   // Timeframe change — the chart instance is NOT recreated (so drawings stay
   // attached); instead we update the persistent chart's options and re-point

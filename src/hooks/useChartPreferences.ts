@@ -42,6 +42,8 @@ export interface ChartPreferences {
   activeChartTemplate: string;
   /** Auto-save settings changes back to the active template. */
   chartTemplateAutosave: boolean;
+  /** Use a logarithmic price scale instead of the default linear scale. */
+  logScale: boolean;
   showWicks: boolean;
   showCandleBorders: boolean;
   showVolume: boolean;
@@ -87,6 +89,7 @@ const DEFAULT_CHART_PREFS: ChartPreferences = {
   colorSlLine: "",
   activeChartTemplate: "",
   chartTemplateAutosave: false,
+  logScale: false,
   showWicks: true,
   showCandleBorders: true,
   showVolume: false,
@@ -107,6 +110,7 @@ const BOOL_PREF_KEYS = [
   "overlayPositionsOnChart",
   "drawingMagnet",
   "stayInDrawingMode",
+  "logScale",
   "showWicks",
   "showCandleBorders",
   "showVolume",
@@ -148,6 +152,7 @@ export const TEMPLATE_PREF_KEYS = [
   "showBidLine",
   "showAskLine",
   "overlayPositionsOnChart",
+  "logScale",
   "showWicks",
   "showCandleBorders",
   "showVolume",
